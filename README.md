@@ -64,49 +64,39 @@ This app can be good company. It isn't a substitute for people, or for professio
 support. If you're going through a hard time, please reach out to someone you trust
 or a local helpline.
 
-## What you need
+## Install
 
-- **A computer that can run a small local model.** It's developed on an 8 GB laptop
-  GPU (RTX 4060). The default model, Gemma 4 E4B, uses about 5 GB of video memory with
-  a 32K context.
-- **Windows** is what it's tested on. The server is plain Python, so other systems
-  should mostly work, but the launcher (`Start Spanish Tutor.bat`) is Windows-only.
-- [**LM Studio**](https://lmstudio.ai), with the `google/gemma-4-e4b` model downloaded.
-- **Python 3.11 or newer** (developed on 3.12).
-- **Microsoft Edge or Google Chrome**, to open the app in its own window.
-- **A microphone.** Headphones are recommended, so they don't hear themselves.
+**On Windows,** open PowerShell, paste this line and press `Enter`:
 
-## Setup
+```powershell
+irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1 | iex
+```
 
-1. Install LM Studio and download the model `google/gemma-4-e4b`. In LM Studio's
-   developer settings, make sure the `lms` command-line tool is installed. The app uses
-   it to start the server and load the model with the right context size.
-2. Install the Python packages:
+Or download the ZIP from the green **Code** button, extract it, and double-click
+**Install Kindred.bat**.
 
-   ```
-   pip install -r requirements.txt
-   ```
+The installer checks your computer, then sets up everything Kindred needs: Python,
+[LM Studio](https://lmstudio.ai), the AI model (about 6 GB) and speech recognition. It
+then adds a **Kindred** icon to your desktop. It doesn't need administrator rights, and
+it's safe to run again.
 
-3. Optional: copy `config.example.json` to `config.json` and edit it. You only need
-   this if you've turned on API-key authentication in LM Studio's server settings
-   (put the key in `api_key`), or if you want a different model, port or Whisper
-   size. Without a `config.json`, the built-in defaults are used.
-4. Start it:
-   - On Windows, double-click `Start Spanish Tutor.bat`.
-   - Anywhere, run `python server.py`.
+**[INSTALL.md](INSTALL.md) has the full guide:** what your computer needs, each step
+explained, updating, uninstalling, troubleshooting, and installing by hand on a Mac or
+Linux.
 
-   The app starts LM Studio's server, loads the model, loads speech recognition, and
-   opens the app window. The first start downloads the Whisper speech-recognition
-   model, so it takes a little longer.
-5. On the start screen, choose your language and the one you want to practise, then
-   pick someone to talk to.
+**In short, you need:**
 
-To launch it from a desktop shortcut, point the shortcut at `Start Spanish Tutor.bat`.
-`assets/elena.ico` works as the shortcut's icon.
+- Windows 10 or 11 (Mac and Linux by hand), 8 GB of memory, and 10 GB of free space
+- Ideally, a graphics card with 6 GB of video memory. It's developed on an 8 GB RTX
+  4060 laptop GPU. Without one, it works, but replies are slow.
+- A microphone, and preferably headphones
 
 ## Configuration
 
-All settings live in `config.json` and are optional. They are:
+All settings are optional. To change any, copy `config.example.json` to `config.json` in
+Kindred's folder and edit it. Restart Kindred for changes to take effect. You need this if
+you've turned on API-key authentication in LM Studio's server settings (put the key in
+`api_key`), or want a different model, port or Whisper size. The settings are:
 
 | Setting | What it does |
 | --- | --- |
@@ -171,6 +161,9 @@ Your data stays in the project folder and is excluded from git:
 | `characters.py` | Gathers everyone from the language packs |
 | `world.py` | Local time, seasons and holidays for each person's city |
 | `static/` | The front end, in plain HTML, CSS and JavaScript, with interface translations in `i18n.js` |
+| `install.ps1`, `Install Kindred.bat` | The Windows installer (see [INSTALL.md](INSTALL.md)) |
+| `uninstall.ps1`, `Uninstall Kindred.bat` | The Windows uninstaller |
+| `Start Kindred.bat` | The Windows launcher the shortcuts point to |
 | `old/` | The original Gradio prototype, kept for reference |
 
 ## Licence
