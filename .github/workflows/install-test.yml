@@ -24,7 +24,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         mode: [from-folder, one-liner]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install (from a downloaded folder)
         if: matrix.mode == 'from-folder'

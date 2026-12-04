@@ -192,11 +192,11 @@ main() {
 
     # --- 2. Check the computer --------------------------------------------------------------
     step 'Checking your computer'
-    local mem_gb=0 apple_silicon=0
+    local mem_mb=0 apple_silicon=0
     case "$os" in
         Darwin)
             local mac_ver; mac_ver="$(sw_vers -productVersion 2>/dev/null || echo '?')"
-            mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+            mem_mb=$(( $(sysctl -n hw.memsize) / 1048576 ))
             if [ "$arch" = arm64 ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ]; then
                 apple_silicon=1
                 ok "macOS $mac_ver on Apple Silicon"
@@ -212,20 +212,25 @@ main() {
                 x86_64|amd64|aarch64|arm64) ok "$distro ($arch)" ;;
                 *) fail "Kindred needs a 64-bit Intel/AMD or ARM computer; this one is $arch." ;;
             esac
-            mem_gb=$(( $(awk '/^MemTotal:/ { print $2 }' /proc/meminfo) / 1048576 ))
+            # MemTotal leaves out memory the system reserves, so 16 GB shows as about 15.5.
+            mem_mb=$(( $(awk '/^MemTotal:/ { print $2 }' /proc/meminfo) / 1024 ))
             ;;
         *) fail "This installer is for macOS and Linux. On Windows, use install.ps1 (see INSTALL.md)." ;;
     esac
 
+    # Round to whole GB, and allow for the memory the system keeps for itself.
+    local mem_gb=$(( (mem_mb + 512) / 1024 )) mem_ok=0 mem_good=0
+    [ "$mem_mb" -ge 7400 ] && mem_ok=1
+    [ "$mem_mb" -ge 15000 ] && mem_good=1
     if [ "$apple_silicon" = 1 ]; then
         # Apple Silicon shares memory between the processor and the graphics.
-        if [ "$mem_gb" -ge 16 ]; then ok "$mem_gb GB of memory, shared with the graphics"
-        elif [ "$mem_gb" -ge 8 ]; then warn "$mem_gb GB of memory. That's enough, but close other big apps while you talk."
+        if [ "$mem_good" = 1 ]; then ok "$mem_gb GB of memory, shared with the graphics"
+        elif [ "$mem_ok" = 1 ]; then warn "$mem_gb GB of memory. That's enough, but close other big apps while you talk."
         else warn "$mem_gb GB of memory. That's less than the 8 GB Kindred needs; it may be very slow."
         fi
     else
-        if [ "$mem_gb" -ge 16 ]; then ok "$mem_gb GB of memory"
-        elif [ "$mem_gb" -ge 8 ]; then warn "$mem_gb GB of memory. That's enough, but close other big programs while you talk."
+        if [ "$mem_good" = 1 ]; then ok "$mem_gb GB of memory"
+        elif [ "$mem_ok" = 1 ]; then warn "$mem_gb GB of memory. That's enough, but close other big programs while you talk."
         else warn "$mem_gb GB of memory. That's less than the 8 GB Kindred needs; it may be very slow."
         fi
     fi
