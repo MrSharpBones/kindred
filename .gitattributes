@@ -1,0 +1,4 @@
+# Windows scripts keep CRLF line endings exactly as written (cmd.exe misreads LF-only .bat files).
+*.bat -text
+*.cmd -text
+*.ps1 -text
