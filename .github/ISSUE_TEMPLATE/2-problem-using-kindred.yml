@@ -1,0 +1,74 @@
+name: Problem while using Kindred
+description: Kindred is installed, but something doesn't work while you're talking.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this.
+
+        **Please don't paste your conversations or anything personal.** If a reply was wrong
+        or strange, describe it in a sentence, or paste just that one line if it doesn't say
+        anything about you.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: What's wrong?
+      options:
+        - It doesn't hear me, or hears me wrongly
+        - There's no voice, or the voice is wrong
+        - Replies are very slow, or never come
+        - The model isn't ready / LM Studio error
+        - Corrections, translations or the review are wrong
+        - A person says something odd, or forgets things
+        - The app window or buttons
+        - Something else
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Windows 11
+        - Windows 10
+        - Mac with Apple Silicon (M1 or newer)
+        - Mac with Intel
+        - Linux
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: details
+    attributes:
+      label: Language, person and browser
+      description: Which language you were practising, who you were talking to, and your browser.
+      placeholder: e.g. French with Camille, Chrome
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Your computer
+      description: If you know them, the graphics card and memory.
+      placeholder: e.g. RTX 4060 8 GB, 16 GB memory
+
+  - type: textarea
+    id: console
+    attributes:
+      label: The last lines of Kindred's window
+      description: >
+        The black (Windows) or Terminal (Mac, Linux) window that stays open while Kindred
+        runs. Copy the last 20 or so lines, and check they don't include anything personal.
+      render: text

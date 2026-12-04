@@ -1,0 +1,83 @@
+name: Install problem
+description: The installer stopped, or Kindred won't start after installing.
+title: "[Install] "
+labels: [install]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying Kindred, and sorry it didn't go smoothly. A few details help a lot.
+
+        **Please don't paste anything private**, such as your conversations, your name or
+        the contents of the `memories` or `sessions` folders. Screenshots of the installer
+        window are fine.
+
+        First, it's worth running the installer once more: it picks up where it stopped.
+        [INSTALL.md](https://github.com/MrSharpBones/kindred/blob/main/INSTALL.md#troubleshooting)
+        also lists the common problems and their fixes.
+
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options:
+        - Windows 11
+        - Windows 10
+        - Mac with Apple Silicon (M1 or newer)
+        - Mac with Intel
+        - Linux
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: system-details
+    attributes:
+      label: More about your computer
+      description: >
+        If you know them: the graphics card and memory (for example "RTX 3060, 16 GB"), and
+        on Linux, the distribution (for example "Ubuntu 24.04").
+      placeholder: e.g. Intel laptop, no graphics card, 8 GB
+
+  - type: dropdown
+    id: route
+    attributes:
+      label: How did you install?
+      options:
+        - The one-line command (PowerShell or Terminal)
+        - Downloaded the ZIP and ran Install Kindred.bat / install.sh
+        - git clone
+        - By hand
+    validations:
+      required: true
+
+  - type: textarea
+    id: dry-run
+    attributes:
+      label: What the installer reports
+      description: |
+        Run the installer's check, which changes nothing, and paste what it prints:
+        - **Windows:** run `"Install Kindred.bat" -DryRun` in Kindred's folder, or in PowerShell:
+          `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1))) -DryRun`
+        - **Mac or Linux:** `curl -fsSL https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.sh | bash -s -- --dry-run`
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: >
+        Which step it stopped at, and the message it showed. The red text at the end of the
+        installer, or the last lines of the black/Terminal window, are the most useful part.
+      placeholder: |
+        It stopped at "LM Studio" and said: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else?
+      description: Anything you tried, or anything unusual about your computer.

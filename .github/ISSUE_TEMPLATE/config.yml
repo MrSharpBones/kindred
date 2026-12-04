@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Install guide and troubleshooting
+    url: https://github.com/MrSharpBones/kindred/blob/main/INSTALL.md#troubleshooting
+    about: Most install problems and their fixes are listed here.

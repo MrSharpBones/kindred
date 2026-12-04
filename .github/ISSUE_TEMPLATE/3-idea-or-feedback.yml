@@ -1,0 +1,17 @@
+name: Idea or feedback
+description: A new language or person, a feature, or anything else you'd like to say.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas and feedback are very welcome, including "this helped me" and "this didn't work
+        for me". For a new language or person, README.md explains how they're made, if you'd
+        like to try writing one yourself.
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea or feedback
+    validations:
+      required: true
