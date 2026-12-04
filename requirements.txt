@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+openai
+faster-whisper
+numpy
+edge-tts>=7.4.2
+tzdata

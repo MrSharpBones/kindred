@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kindred</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <!-- Voice activity detection (Silero VAD running in the browser) -->
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
+</head>
+<body data-phase="idle">
+
+<header class="top">
+  <div class="brand">
+    <div class="avatar" id="hdrAvatar">·</div>
+    <div>
+      <div class="name" id="hdrName"></div>
+      <div class="sub" id="topicLabel"></div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="health" id="health"><i></i><span id="healthText" data-i18n="loading"></span></span>
+    <button class="ghost" id="btnHistory" data-i18n="history"></button>
+    <button class="ghost" id="btnReview" data-i18n="review" disabled></button>
+    <button class="ghost" id="btnNew" data-i18n="newConv"></button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="chat">
+    <div class="messages" id="messages"></div>
+    <form class="typebar" id="typeForm" autocomplete="off">
+      <input id="typeInput" data-i18n-ph="typeHere">
+      <button type="submit" data-i18n="send"></button>
+    </form>
+  </section>
+  <aside class="side">
+    <div class="side-head">
+      <h2 data-i18n="corrections"></h2>
+      <label class="mini"><input type="checkbox" id="onlyIssues"> <span data-i18n="onlyIssues"></span></label>
+    </div>
+    <div class="corrections" id="corrections">
+      <p class="empty" data-i18n="corrEmpty"></p>
+    </div>
+  </aside>
+</main>
+
+<footer class="dock">
+  <div class="dock-side">
+    <label><span data-i18n="mic"></span> <select id="mic"><option value="" data-i18n="micDefault"></option></select></label>
+    <label><span data-i18n="voice"></span> <select id="voice"></select></label>
+    <label><span data-i18n="speed"></span>
+      <select id="rate">
+        <option value="+0%"></option>
+        <option value="-10%"></option>
+        <option value="-20%"></option>
+        <option value="-30%"></option>
+      </select>
+    </label>
+  </div>
+  <div class="dock-center">
+    <button class="orb" id="orb" data-i18n-aria="micLabel">
+      <span class="orb-ring"></span>
+      <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+    </button>
+    <div class="meter" id="meter" data-i18n-title="meterTitle"><i></i></div>
+    <div class="phase" id="phase"></div>
+  </div>
+  <div class="dock-side right">
+    <label><span data-i18n="pause"></span>
+      <select id="pause">
+        <option value="1200"></option>
+        <option value="1800"></option>
+        <option value="2800"></option>
+        <option value="4000"></option>
+      </select>
+    </label>
+    <label class="mini" data-i18n-title="bargeTitle">
+      <input type="checkbox" id="bargeIn"> <span data-i18n="bargeIn"></span> <small data-i18n="headphones"></small>
+    </label>
+  </div>
+</footer>
+
+<!-- Setup screen -->
+<div class="overlay" id="setup">
+  <div class="card setup">
+    <h1 data-i18n="setupTitle"></h1>
+    <p class="lead" data-i18n="lead"></p>
+    <div class="you">
+      <label><span data-i18n="myName"></span> <input id="myName" maxlength="40" data-i18n-ph="myNamePh" autocomplete="given-name"></label>
+      <label><span data-i18n="myLang"></span> <select id="myNative"></select></label>
+      <label><span data-i18n="uiMode"></span>
+        <select id="uiMode"><option value="native" data-i18n="uiNative"></option><option value="target" data-i18n="uiTarget"></option></select>
+      </label>
+      <label id="genderRow"><span data-i18n="genderLabel"></span>
+        <select id="myGender"><option value="masculino"></option><option value="femenino"></option></select>
+      </label>
+    </div>
+    <h3 data-i18n="practise"></h3>
+    <div class="chips" id="langs"></div>
+    <div class="people" id="people"></div>
+    <div class="person-mem" id="personMem"></div>
+    <h3 data-i18n="level"></h3>
+    <div class="chips" id="levels"></div>
+    <h3 data-i18n="topic"></h3>
+    <div class="chips" id="scenarios"></div>
+    <div class="setup-foot">
+      <div class="status-list">
+        <div class="st" id="stLLM"><i></i><span data-i18n="stLLM"></span></div>
+        <div class="st" id="stSTT"><i></i><span data-i18n="stSTT"></span></div>
+      </div>
+      <button class="primary big" id="btnStart" data-i18n="start" disabled></button>
+      <p class="hint" data-i18n-html="hint"></p>
+    </div>
+  </div>
+</div>
+
+<!-- Generic modal (review, history) -->
+<div class="overlay hidden" id="modal">
+  <div class="card modal">
+    <button class="close" id="modalClose" data-i18n-aria="close">×</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div class="pop hidden" id="pop"></div>
+<div class="toast" id="toast"></div>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

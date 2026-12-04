@@ -1,0 +1,1175 @@
+'use strict';
+
+const VAD_BASE = 'https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/';
+const ORT_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const stripMd = t => String(t ?? '').replace(/\*+/g, '').replace(/(\p{L}+)\/[ao](s?)(?!\p{L})/gu, '$1$2')
+  .replace(/(\p{L}+)(?:·e|\(e\))(s?)(?!\p{L})/gu, '$1$2')  // content·e, content(e)
+  .replace(/,?\s*\[[^\]\n]{1,40}\]/g, '');  // a stray "[nombre]" placeholder
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  };
+  const r = await fetch(path, opts);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).detail || msg; } catch { /* not json */ }
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+// ── State ────────────────────────────────────────────────────────────────────
+
+const S = {
+  opts: null,
+  settings: Object.assign(
+    { name: '', gender: null, character: null, level: null, scenario: null, voice: null, rate: '+0%', pauseMs: 1800, bargeIn: false, micId: '',
+      lang: null,          // the language you practise (the person's)
+      native: null,        // your own language: corrections and translations come in it
+      uiMode: 'native',    // the app's interface: 'native' (your language) or 'target'
+      charByLang: {} },    // the last person you picked in each language
+    JSON.parse(localStorage.getItem('elena.settings') || '{}'),
+  ),
+  ready: false,
+  started: false,       // a conversation is running
+  session: null,        // { id, started }
+  history: [],          // [{role, content}]
+  corrections: [],
+  corrPromises: [],
+  vad: null,
+  micOn: false,
+  hearing: false,       // VAD says the user is speaking right now
+  ignoreSpeech: false,  // this speech began while Elena talked (no barge-in): drop it
+  ducked: false,
+  pending: 0,           // utterances being transcribed
+  open: null,           // { bubble, context }: your last words sounded unfinished, waiting for more
+  graceTimer: null,
+  chain: Promise.resolve(),
+  turn: null,           // Elena's reply in progress
+};
+const saveSettings = () => localStorage.setItem('elena.settings', JSON.stringify(S.settings));
+
+// ── Audio playback queue ─────────────────────────────────────────────────────
+
+class Speaker {
+  constructor() {
+    this.audio = new Audio();
+    this.queue = [];
+    this.busy = false;
+    this.held = false;
+    this.gen = 0;
+    this.waiters = [];
+    this._end = null;
+  }
+  get active() { return this.busy || this.queue.length > 0; }
+  enqueue(urlPromise, onStart) {
+    urlPromise.catch(() => {});  // handled when played
+    this.queue.push({ urlPromise, onStart });
+    if (!this.busy) this._run();
+    refresh();
+  }
+  async _run() {
+    const gen = this.gen;
+    this.busy = true;
+    while (this.queue.length && gen === this.gen) {
+      const item = this.queue.shift();
+      let url = null;
+      try { url = await item.urlPromise; } catch (e) { toast('Sin voz: ' + e.message); }
+      while (this.held && gen === this.gen) await sleep(80);
+      if (gen !== this.gen) return;
+      if (!url) continue;
+      item.onStart?.();
+      this.audio.src = url;
+      await new Promise(res => {
+        this._end = res;
+        this.audio.onended = res;
+        this.audio.onerror = res;
+        this.audio.play().catch(res);
+      });
+    }
+    if (gen === this.gen) this._idle();
+  }
+  _idle() {
+    this.busy = false;
+    this.waiters.splice(0).forEach(f => f());
+    refresh();
+  }
+  whenIdle() { return this.active ? new Promise(r => this.waiters.push(r)) : Promise.resolve(); }
+  stop() {
+    this.gen++;
+    this.queue = [];
+    this.held = false;
+    this.audio.pause();
+    this._end?.();
+    this._idle();
+  }
+  hold() { this.held = true; if (!this.audio.paused) this.audio.pause(); }
+  release() {
+    this.held = false;
+    if (this.busy && this.audio.paused && this.audio.src && !this.audio.ended) this.audio.play().catch(() => {});
+  }
+}
+const speaker = new Speaker();
+
+function ttsUrl(text, rate = S.settings.rate) {
+  // each character's own pitch and pace, on top of your chosen speed
+  const p = person();
+  const pct = Math.max(-50, Math.min(50, parseInt(rate, 10) + (p?.pace || 0)));
+  return fetch('/api/tts', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voice: S.settings.voice, rate: `${pct >= 0 ? '+' : ''}${pct}%`, pitch: p?.pitch || '+0Hz' }),
+  }).then(async r => {
+    if (r.status === 204) return null;
+    if (!r.ok) throw new Error((await r.text()) || r.statusText);
+    return URL.createObjectURL(await r.blob());
+  });
+}
+
+// ── Phase display ────────────────────────────────────────────────────────────
+
+const person = (id = S.settings.character) => S.chars?.find(c => c.id === id) || S.chars?.[0];
+const who = (id) => person(id)?.short || '';
+// the language you practise, and its details from the server
+const target = () => person()?.lang || S.settings.lang || 'es';
+const langInfo = (code = target()) => S.opts?.languages.find(l => l.code === code);
+// the interface: your own language (if it's one the app is translated into) or the one you practise
+function uiLang() {
+  const want = S.settings.uiMode === 'target' ? S.settings.lang : S.settings.native;
+  return STRINGS[want] ? want : 'en';
+}
+const statusText = (st, k) => t('status.' + st[k + '_code'], { arg: st[k + '_arg'] ?? '' });
+const elenaTalking = () => !!(S.turn?.speaking || speaker.active);
+
+function refresh() {
+  let p;
+  if (!S.started) p = 'idle';
+  else if (S.hearing) p = 'hearing';
+  else if (S.pending > 0) p = 'transcribing';
+  else if (S.turn && !S.turn.speaking) p = 'thinking';
+  else if (elenaTalking()) p = 'speaking';
+  else if (S.open && S.micOn) p = 'waiting';
+  else if (S.micOn) p = 'listening';
+  else p = 'off';
+  document.body.dataset.phase = p;
+  $('#phase').textContent = t('phases.' + p, { who: who() });
+  $('#btnReview').disabled = !S.started || !S.history.some(m => m.role === 'user');
+}
+
+// ── Voice activity detection ─────────────────────────────────────────────────
+
+// Diagnostics go to logs/client.log on the server.
+function log(event, data = {}) {
+  console.log('[elena]', event, data);
+  fetch('/api/log', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event, ...data }),
+  }).catch(() => {});
+}
+window.addEventListener('error', e => log('error', { msg: e.message, src: e.filename, line: e.lineno }));
+window.addEventListener('unhandledrejection', e => log('rejection', { msg: String(e.reason?.message || e.reason) }));
+
+// Microphone stream (with device choice) and a level meter on it.
+const M = { analyser: null, src: null, buf: null, peak: 0, since: 0, warned: false };
+
+async function getMicStream() {
+  const base = { channelCount: 1, echoCancellation: true, autoGainControl: true, noiseSuppression: true };
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: S.settings.micId ? { ...base, deviceId: { exact: S.settings.micId } } : base,
+    });
+  } catch (e) {
+    if (!S.settings.micId || e.name === 'NotAllowedError') throw e;
+    log('mic-fallback', { error: e.name });  // chosen device gone: use the default
+    S.settings.micId = ''; saveSettings();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: base });
+  }
+  const track = stream.getAudioTracks()[0];
+  log('mic-open', { label: track?.label, muted: track?.muted, state: track?.readyState, ctx: S.ctx?.state });
+  track?.addEventListener('mute', () => log('mic-track-muted', { label: track.label }));
+  track?.addEventListener('ended', () => log('mic-track-ended', { label: track.label }));
+  attachMeter(stream);
+  listMics();
+  return stream;
+}
+
+function releaseMicStream(stream) {
+  stream.getTracks().forEach(t => t.stop());
+  M.src?.disconnect(); M.src = null;
+  document.body.classList.remove('mic-live');
+}
+
+function attachMeter(stream) {
+  M.src?.disconnect();
+  if (!M.analyser) { M.analyser = S.ctx.createAnalyser(); M.analyser.fftSize = 1024; M.buf = new Float32Array(1024); }
+  M.src = S.ctx.createMediaStreamSource(stream);
+  M.src.connect(M.analyser);
+  M.peak = 0; M.since = performance.now(); M.warned = false;
+  $('#meter').classList.remove('dead');
+  document.body.classList.add('mic-live');
+}
+
+function meterLoop() {
+  if (M.src && S.micOn) {
+    M.analyser.getFloatTimeDomainData(M.buf);
+    let sum = 0, pk = 0;
+    for (const v of M.buf) { sum += v * v; pk = Math.max(pk, Math.abs(v)); }
+    const rms = Math.sqrt(sum / M.buf.length);
+    $('#meter i').style.width = Math.min(100, Math.sqrt(rms) * 220).toFixed(0) + '%';
+    M.peak = Math.max(M.peak, pk);
+    // Several seconds of pure digital silence: muted or blocked microphone.
+    if (!M.warned && performance.now() - M.since > 5000) {
+      M.warned = true;
+      if (M.peak < 0.001) {
+        $('#meter').classList.add('dead');
+        log('mic-silent', { label: M.src.mediaStream.getAudioTracks()[0]?.label, peak: M.peak });
+        toast(t('micSilent'), 9000);
+      }
+    }
+  }
+  requestAnimationFrame(meterLoop);
+}
+requestAnimationFrame(meterLoop);
+
+async function listMics() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
+    const sel = $('#mic');
+    sel.innerHTML = `<option value="">${esc(t('micDefault'))}</option>`
+      + devs.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || t('micN', { n: i + 1 }))}</option>`).join('');
+    sel.value = devs.some(d => d.deviceId === S.settings.micId) ? S.settings.micId : '';
+  } catch (e) { log('enumerate-failed', { msg: e.message }); }
+}
+
+async function initVad() {
+  S.vad = await vad.MicVAD.new({
+    model: 'v5',
+    baseAssetPath: VAD_BASE,
+    onnxWASMBasePath: ORT_BASE,
+    audioContext: S.ctx,
+    getStream: getMicStream,
+    resumeStream: () => getMicStream(),
+    pauseStream: async s => releaseMicStream(s),
+    positiveSpeechThreshold: 0.5,
+    negativeSpeechThreshold: 0.35,
+    minSpeechMs: 250,
+    preSpeechPadMs: 300,
+    redemptionMs: S.settings.pauseMs,
+    startOnLoad: false,
+    onFrameProcessed: p => $('#orb').style.setProperty('--lvl', (p?.isSpeech ?? 0).toFixed(2)),
+    onSpeechStart,
+    onSpeechRealStart,
+    onVADMisfire,
+    onSpeechEnd,
+  });
+}
+
+function onSpeechStart() {
+  if (!S.started) return;
+  if (elenaTalking() && !S.settings.bargeIn) { S.ignoreSpeech = true; return; }
+  S.ignoreSpeech = false;
+  S.hearing = true;
+  if (S.graceTimer) { clearTimeout(S.graceTimer); S.graceTimer = null; }  // you're continuing
+  refresh();
+}
+
+function onSpeechRealStart() {
+  if (S.ignoreSpeech || !S.started) return;
+  if (elenaTalking()) { speaker.hold(); S.ducked = true; }  // pause Elena while you talk
+}
+
+function onVADMisfire() {
+  if (S.ignoreSpeech) { S.ignoreSpeech = false; return; }
+  S.hearing = false;
+  if (S.ducked) { S.ducked = false; speaker.release(); }  // false alarm: let her continue
+  if (S.open && !S.graceTimer && !S.pending) startGrace();
+  refresh();
+  maybeReply();
+}
+
+function onSpeechEnd(audio) {
+  const ignored = S.ignoreSpeech;
+  S.ignoreSpeech = false;
+  S.hearing = false;
+  S.ducked = false;
+  if (ignored || !S.started) { refresh(); return; }
+  handleAudio(audio);
+}
+
+async function setMic(on) {
+  if (!S.vad) return;
+  try {
+    if (on && S.vad.initializationState === 'errored') {
+      // a failed first attempt (e.g. permission prompt dismissed) leaves the VAD dead: rebuild it
+      try { await S.vad.destroy(); } catch { /* already broken */ }
+      S.vad = null;
+      await initVad();
+    }
+    if (on && S.ctx.state !== 'running') await S.ctx.resume();
+    if (on && !S.micOn) await S.vad.start();
+    if (!on && S.micOn) await S.vad.pause();
+    S.micOn = on;
+  } catch (e) {
+    S.micOn = false;
+    log('mic-failed', { name: e.name, msg: e.message });
+    toast(t('micFailed', { msg: e.message }), 6000);
+  }
+  S.hearing = false;
+  refresh();
+}
+
+// ── Conversation flow ────────────────────────────────────────────────────────
+
+function handleAudio(audio) {
+  if (S.turn) interruptElena();
+  const bubble = addUserMessage(null);
+  S.pending++;
+  refresh();
+  const request = fetch('/api/transcribe?lang=' + encodeURIComponent(target()), { method: 'POST', body: audio })
+    .then(async r => { if (!r.ok) throw new Error((await r.text()) || r.statusText); return r.json(); });
+  request.catch(() => {});
+  S.chain = S.chain.then(async () => {
+    let text = '';
+    try { text = (await request).text; } catch (e) { toast(t('transcribeError', { msg: e.message })); }
+    S.pending--;
+    if (!text) {
+      bubble.remove();
+      if (S.open && !S.graceTimer && !S.hearing) startGrace();  // that was just noise
+    } else commitUser(text, bubble, true);
+    refresh();
+    maybeReply();
+  });
+}
+
+function sendTyped(text) {
+  if (!S.started || !text.trim()) return;
+  if (S.turn) interruptElena();
+  S.chain = S.chain.then(() => {
+    commitUser(text.trim(), addUserMessage(text.trim()), false);
+    maybeReply();
+  });
+}
+
+// Words a sentence doesn't normally end on, per language (from langs/<code>.py): if you
+// stop after one, you're probably still thinking ("Ayer fui al mercado y…"), so they wait.
+const danglingSets = {};
+function dangling() {
+  const code = target();
+  return danglingSets[code] ??= new Set(((langInfo(code)?.dangling || '') + ' um uh umm').split(/\s+/));
+}
+
+function seemsUnfinished(text) {
+  const t = text.trim();
+  if (!t) return false;
+  if (/(\.\.\.|…|,|;|:|-|—)$/.test(t)) return true;  // trailing off
+  if (/[?!]$/.test(t)) return false;
+  // keep accents: "sé", "tú", "él", "qué" are fine endings; "se", "tu", "el", "que" are not
+  const last = t.toLowerCase().normalize('NFC').replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/).at(-1);
+  return dangling().has(last);
+}
+
+function startGrace() {
+  clearTimeout(S.graceTimer);
+  const ms = Math.max(2500, S.settings.pauseMs * 1.4);
+  S.graceTimer = setTimeout(closeOpen, ms);
+  refresh();
+}
+
+// Your (possibly multi-part) message is complete: check it and let Elena answer.
+function closeOpen(reply = true) {
+  clearTimeout(S.graceTimer);
+  S.graceTimer = null;
+  const o = S.open;
+  S.open = null;
+  if (o && S.history.at(-1)?.role === 'user') requestCorrection(S.history.at(-1).content, o.context, o.bubble);
+  refresh();
+  if (reply) maybeReply();
+}
+
+function commitUser(text, bubble, spoken) {
+  let full = text;
+  if (S.open && S.history.at(-1)?.role === 'user') {
+    // continuation of an unfinished message: join it to the previous bubble
+    const prev = S.history.at(-1);
+    full = prev.content = prev.content.replace(/(\.\.\.|…)$/, '').trim() + ' ' + text;
+    bubble.remove();
+    bubble = S.open.bubble;
+    $('.text', bubble).textContent = full;
+  } else {
+    $('.text', bubble).textContent = text;
+    const context = [...S.history].reverse().find(m => m.role === 'assistant')?.content || '';
+    S.history.push({ role: 'user', content: text });
+    S.open = { bubble, context };
+  }
+  clearTimeout(S.graceTimer);
+  S.graceTimer = null;
+  if (spoken && seemsUnfinished(full)) {
+    if (!S.hearing) startGrace();  // else onSpeechEnd brings the rest
+  } else closeOpen(false);
+  saveSession();
+}
+
+function maybeReply() {
+  // never answer while you're still talking or might be about to continue
+  if (S.pending > 0 || S.turn || !S.started || S.hearing || S.open) return;
+  if (S.history.at(-1)?.role === 'user') startReply();
+}
+
+async function startReply() {
+  const turn = {
+    ctrl: new AbortController(), text: '', speaking: false, committed: false,
+    el: addAssistantMessage(), audio: [],
+  };
+  S.turn = turn;
+  refresh();
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: turn.ctrl.signal,
+      body: JSON.stringify({ history: S.history, settings: S.settings, session: S.session?.id }),
+    });
+    if (!res.ok) throw new Error(res.statusText);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const raw = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        if (!raw.startsWith('data: ')) continue;
+        const ev = JSON.parse(raw.slice(6));
+        if (ev.type === 'delta') {
+          turn.text += ev.text;
+          $('.text', turn.el).textContent = stripMd(turn.text);
+          scrollChat();
+        } else if (ev.type === 'sentence') {
+          const p = ttsUrl(ev.text);
+          turn.audio.push(p);
+          speaker.enqueue(p, () => {
+            if (S.turn !== turn) return;
+            turn.speaking = true;
+            turn.el.classList.add('speaking');
+            refresh();
+          });
+        } else if (ev.type === 'done') {
+          turn.text = ev.text || turn.text;
+        } else if (ev.type === 'error') {
+          throw Object.assign(new Error(ev.text), { retry: !!ev.retry });
+        }
+      }
+    }
+    finalizeAssistant(turn);
+    await speaker.whenIdle();
+  } catch (e) {
+    if (e.name !== 'AbortError' && S.turn === turn) {
+      if (!turn.committed) turn.el.remove();
+      if (e.retry || e instanceof TypeError) {  // model restarting, or the server briefly unreachable
+        S.turn = null;
+        retryWhenBack();
+        return;
+      }
+      toast(t('modelError', { msg: e.message }));
+    }
+  } finally {
+    turn.el.classList.remove('speaking');
+    if (S.turn === turn) { S.turn = null; refresh(); }
+  }
+}
+
+// LM Studio went away: wait for the server to bring the model back, then answer.
+let retrying = false;
+async function retryWhenBack() {
+  if (retrying) return;
+  retrying = true;
+  toast(t('lostModel', { who: who() }), 8000);
+  try {
+    for (let i = 0; i < 120; i++) {  // up to ~4 minutes
+      $('#phase').textContent = t('reconnecting');
+      await sleep(2000);
+      let st = null;
+      try { st = await api('/api/status'); } catch { /* server busy */ }
+      if (st?.llm === 'ready') {
+        toast(t('backAgain'), 2500);
+        refresh();
+        if (S.started && !S.turn && S.history.at(-1)?.role === 'user') startReply();
+        return;
+      }
+      if (st?.llm === 'error') $('#phase').textContent = statusText(st, 'llm');
+    }
+    toast(t('cantRestart'), 10000);
+  } finally {
+    retrying = false;
+    refresh();
+  }
+}
+
+function finalizeAssistant(turn) {
+  if (turn.committed) return;
+  turn.committed = true;
+  turn.text = stripMd(turn.text);
+  if (!turn.text.trim()) { turn.el.remove(); return; }
+  S.history.push({ role: 'assistant', content: turn.text.trim() });
+  renderAssistant(turn.el, turn.text.trim(), turn.audio);
+  saveSession();
+}
+
+function interruptElena() {
+  const t = S.turn;
+  if (!t) return;
+  S.turn = null;
+  t.ctrl.abort();
+  speaker.stop();
+  t.el.classList.remove('speaking');
+  if (!t.committed) {
+    // Keep what she already started saying; drop a reply she never voiced.
+    if (t.speaking && t.text.trim()) { t.text = t.text.trim() + ' …'; finalizeAssistant(t); }
+    else { t.committed = true; t.el.remove(); }
+  }
+  refresh();
+}
+
+// ── Messages ─────────────────────────────────────────────────────────────────
+
+function scrollChat() { const m = $('#messages'); m.scrollTop = m.scrollHeight; }
+
+function addMsg(role) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + role;
+  el.innerHTML = '<div class="bubble"><div class="text"></div></div>';
+  $('#messages').append(el);
+  scrollChat();
+  return el;
+}
+const DOTS = '<span class="dots"><i></i><i></i><i></i></span>';
+
+function addUserMessage(text) {
+  const el = addMsg('user');
+  if (text == null) $('.text', el).innerHTML = DOTS; else $('.text', el).textContent = text;
+  return el;
+}
+
+function addAssistantMessage() {
+  const el = addMsg('assistant');
+  $('.text', el).innerHTML = DOTS;
+  return el;
+}
+
+function renderAssistant(el, text, audio) {
+  el.dataset.text = text;
+  el._audio = audio;
+  $('.text', el).innerHTML = text.split(/(\s+)/)
+    .map(tok => (!tok || /^\s+$/.test(tok)) ? esc(tok) : `<span class="w">${esc(tok)}</span>`).join('');
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  const native = S.settings.native || 'en';
+  actions.innerHTML = `<button data-act="replay">${esc(t('replay'))}</button><button data-act="slow">${esc(t('slow'))}</button>`
+    + (native !== target() ? `<button data-act="translate">${esc(native.toUpperCase())}</button>` : '');
+  $('.bubble', el).append(actions);
+  scrollChat();
+}
+
+function sentenceAround(text, word) {
+  const parts = text.split(/(?<=[.!?…])\s+/);
+  return parts.find(p => p.includes(word)) || text;
+}
+
+async function messageAction(el, act) {
+  const text = el.dataset.text;
+  if (act === 'translate') {
+    let tr = $('.translation', el);
+    if (tr) { tr.remove(); return; }
+    tr = document.createElement('div');
+    tr.className = 'translation';
+    tr.textContent = '…';
+    $('.text', el).after(tr);
+    try { tr.textContent = (await api('/api/translate', { text, settings: S.settings })).translation; }
+    catch (e) { tr.textContent = t('translateFail', { msg: e.message }); }
+    return;
+  }
+  if (S.turn) return;  // don't talk over a reply in progress
+  speaker.stop();
+  if (act === 'replay') {
+    const parts = el._audio?.length ? el._audio : [ttsUrl(text)];
+    parts.forEach(p => speaker.enqueue(p));
+  } else if (act === 'slow') {
+    speaker.enqueue(ttsUrl(text, '-35%'));
+  }
+}
+
+// ── Word popover ─────────────────────────────────────────────────────────────
+
+const glossCache = new Map();
+
+async function showWord(span) {
+  const word = span.textContent.replace(/^[¿¡"«“(]+|[.,;:!?…"»”)]+$/g, '');
+  if (!word) return;
+  const el = span.closest('.msg');
+  const context = sentenceAround(el.dataset.text, span.textContent);
+  $$('.w.on').forEach(w => w.classList.remove('on'));
+  span.classList.add('on');
+
+  const pop = $('#pop');
+  pop.innerHTML = `<b>${esc(word)}</b><button class="icon" data-say="${esc(word)}" title="${esc(t('listen'))}">🔊</button><span class="gloss">…</span>`;
+  pop.classList.remove('hidden');
+  const r = span.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+  pop.style.top = (r.bottom + 8) + 'px';
+
+  const key = word + '|' + context + '|' + S.settings.native;
+  try {
+    if (!glossCache.has(key)) glossCache.set(key, api('/api/translate', { text: word, context, settings: S.settings }));
+    const res = await glossCache.get(key);
+    if (span.classList.contains('on')) $('.gloss', pop).textContent = res.translation;
+  } catch (e) {
+    glossCache.delete(key);
+    $('.gloss', pop).textContent = 'Error: ' + e.message;
+  }
+}
+
+function hidePop() {
+  $('#pop').classList.add('hidden');
+  $$('.w.on').forEach(w => w.classList.remove('on'));
+}
+
+function sayOnce(text, rate = '-20%') {
+  if (S.turn) return;
+  speaker.stop();
+  speaker.enqueue(ttsUrl(text, rate));
+}
+
+// ── Corrections ──────────────────────────────────────────────────────────────
+
+
+function requestCorrection(text, context, bubble) {
+  const c = { id: 'c' + Math.random().toString(36).slice(2, 10), original: text, status: 'pending', corrected: '', explanation: '' };
+  S.corrections.push(c);
+  bubble.dataset.cid = c.id;
+  const list = $('#corrections');
+  $('.empty', list)?.remove();
+  const card = document.createElement('div');
+  card.id = c.id;
+  list.prepend(card);
+  drawCard(card, c);
+
+  const p = (async () => {
+    await sleep(300);  // let Elena's reply get to the model first
+    try {
+      const r = await api('/api/correct', { text, context, settings: S.settings });
+      Object.assign(c, { status: r.status, corrected: stripMd(r.corrected), explanation: stripMd(r.explanation) });
+    }
+    catch (e) { c.status = 'failed'; c.explanation = e.message; }
+    drawCard(card, c);
+    bubble.classList.add('mark-' + c.status);
+    if (['error', 'natural', 'correct'].includes(c.status)) {
+      const m = document.createElement('span');
+      m.className = 'mark';
+      m.textContent = c.status === 'correct' ? '✓' : c.status === 'error' ? '!' : '~';
+      $('.bubble', bubble).append(m);
+    }
+    saveSession();
+  })();
+  S.corrPromises.push(p);
+}
+
+function drawCard(card, c) {
+  card.className = 'c status-' + c.status;
+  const showFix = (c.status === 'error' || c.status === 'natural') && c.corrected;
+  card.innerHTML = `
+    <div class="c-head"><span class="badge">${esc(t('badges.' + c.status))}</span>
+      ${showFix ? `<button class="icon" data-say="${esc(c.corrected)}" title="${esc(t('listenFix'))}">🔊</button>` : ''}</div>
+    <div class="c-orig">${esc(c.original)}</div>
+    ${showFix ? `<div class="c-fix">${esc(c.corrected)}</div>` : ''}
+    ${c.explanation ? `<div class="c-expl">${esc(c.explanation)}</div>` : ''}`;
+}
+
+// ── Sessions ─────────────────────────────────────────────────────────────────
+
+function newSessionId() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+let saveTimer = null;
+function saveSession(now = false) {
+  if (!S.session) return Promise.resolve();
+  clearTimeout(saveTimer);
+  const doSave = () => api('/api/sessions/save', {
+    id: S.session.id, started: S.session.started, settings: S.settings, history: S.history,
+    corrections: S.corrections.filter(c => c.status !== 'pending'),
+  }).catch(e => console.warn('save failed', e));
+  if (now) return doSave();
+  saveTimer = setTimeout(doSave, 400);
+  return Promise.resolve();
+}
+
+function topicText(s = S.settings) {
+  const sc = s.scenario ? t('scenarios.' + s.scenario) : '';
+  const lv = s.level ? t('levels.' + s.level) : '';
+  const p = S.chars ? person(s.character) : null;
+  return [p ? `${p.city}, ${p.country}` : '', sc, lv].filter(Boolean).join(' · ');
+}
+
+async function startConversation() {
+  // create the audio context inside the click, so autoplay rules never leave it suspended
+  S.ctx ??= new AudioContext();
+  S.ctx.resume().catch(() => {});
+  $('#setup').classList.add('hidden');
+  hidePop();
+  S.session = { id: newSessionId(), started: new Date().toISOString() };
+  S.history = [];
+  S.corrections = [];
+  S.corrPromises = [];
+  $('#messages').innerHTML = '';
+  $('#corrections').innerHTML = `<p class="empty">${esc(t('corrEmpty'))}</p>`;
+  $('#topicLabel').textContent = topicText();
+  setHeader();
+  S.started = true;
+  refresh();
+
+  // make sure they remember your last conversations before saying hello
+  $('#phase').textContent = t('remembering', { who: who() });
+  try { await api('/api/memory/sync', { character: S.settings.character }); } catch { /* not fatal */ }
+  if (!S.started) return;
+  startReply();  // they open the conversation
+  if (!S.vad) {
+    try { await initVad(); }
+    catch (e) { toast(t('micFailed', { msg: e.message }), 6000); }
+  }
+  await setMic(true);
+}
+
+function stopConversation() {
+  interruptElena();
+  speaker.stop();
+  clearTimeout(S.graceTimer);
+  S.graceTimer = null;
+  S.open = null;
+  S.started = false;
+  setMic(false);
+  refresh();
+}
+
+function openSetup() {
+  stopConversation();
+  $('#setup').classList.remove('hidden');
+  const prev = S.session?.id;
+  loadPeople();
+  // fold the conversation that just ended into memory, then show updated counts
+  if (prev) api('/api/memory/sync', {}).then(loadPeople).catch(() => {});
+}
+
+// ── Review & history ─────────────────────────────────────────────────────────
+
+function openModal(html) {
+  $('#modalBody').innerHTML = html;
+  $('#modal').classList.remove('hidden');
+}
+function closeModal() { $('#modal').classList.add('hidden'); }
+const LOADING = msg => `<div class="loading"><div class="spinner"></div>${esc(msg)}</div>`;
+
+function renderReview(r) {
+  const list = items => items?.length ? `<ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p class="meta">—</p>';
+  return `
+    <h2>${esc(t('summary'))}</h2><p>${esc(r.summary)}</p>
+    <h2>${esc(t('strengths'))}</h2>${list(r.strengths)}
+    <h2>${esc(t('mistakes'))}</h2>
+    ${r.mistakes?.length ? `<div class="mistakes">${r.mistakes.map(m => `
+      <div class="mistake"><b>${esc(m.pattern)}</b>
+        <span class="ex">${esc(m.example)}</span> → <span class="fx">${esc(m.fix)}</span>
+        <button class="icon" data-say="${esc(m.fix)}" title="${esc(t('listen'))}">🔊</button>
+        <div class="tip">${esc(m.tip)}</div></div>`).join('')}</div>` : `<p class="meta">${esc(t('noneMistakes'))}</p>`}
+    <h2>${esc(t('vocab'))}</h2>
+    <div class="vocab">${(r.vocabulary || []).map(v => {
+      const word = v.word ?? v.es, meaning = v.meaning ?? v.en;  // older reviews used es/en
+      return `<div><span><span class="es">${esc(word)}</span><br><span class="en">${esc(meaning)}</span></span>
+      <button class="icon" data-say="${esc(word)}" title="${esc(t('listen'))}">🔊</button></div>`;
+    }).join('')}</div>
+    <h2>${esc(t('nextTime'))}</h2>${list(r.next_steps)}`;
+}
+
+async function finishAndReview() {
+  const id = S.session?.id;
+  if (!id) return;
+  interruptElena();
+  await setMic(false);
+  if (S.open) closeOpen(false);  // check a message that was left hanging
+  openModal(LOADING(t('waitCorr')));
+  await Promise.race([Promise.allSettled(S.corrPromises), sleep(15000)]);
+  await saveSession(true);
+  openModal(LOADING(t('preparing', { who: who() })));
+  try {
+    const r = await api('/api/review', { id, native: S.settings.native });
+    api('/api/memory/sync', { character: S.settings.character }).catch(() => {});  // remember it
+    openModal(`<h1>${esc(t('reviewTitle'))}</h1><div class="meta">${esc(topicText())} · ${esc(plural('turns', S.history.filter(m => m.role === 'user').length))}</div>
+      ${renderReview(r)}
+      <div class="modal-actions">
+        <button class="secondary" data-modal="continue">${esc(t('keepTalking'))}</button>
+        <button class="primary" data-modal="new">${esc(t('newConv'))}</button>
+      </div>`);
+  } catch (e) {
+    openModal(`<h1>${esc(t('reviewShort'))}</h1><p>${esc(t('reviewFail', { msg: e.message }))}</p>
+      <div class="modal-actions"><button class="secondary" data-modal="continue">${esc(t('back'))}</button></div>`);
+  }
+}
+
+// "1 talk" / "3 talks": key1 for one, key for the rest
+const plural = (key, n) => (n === 1 ? t(key + '1') : t(key, { n }));
+
+function fmtDate(iso) {
+  try {
+    return new Date(iso).toLocaleString(t('locale'), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  } catch { return iso; }
+}
+
+async function openHistory() {
+  openModal(LOADING(t('loadingHistory')));
+  try {
+    const rows = await api('/api/sessions');
+    openModal(`<h1>${esc(t('history'))}</h1><div class="meta">${t('historyMeta')}</div>
+      <div class="sessions" style="margin-top:16px">${rows.length ? rows.map(s => `
+        <button class="session-row" data-session="${esc(s.id)}">
+          <span><b>${esc(fmtDate(s.started))}</b><br><small>${esc(s.character)} (${esc(t('langName.' + s.lang))}) · ${esc(t('scenarios.' + s.scenario))} · ${esc(t('levels.' + s.level))} · ${esc(plural('turns', s.turns))} · ${esc(plural('errors', s.errors))}</small></span>
+          ${s.has_review ? `<span class="tag">${esc(t('reviewed'))}</span>` : ''}
+        </button>`).join('') : `<p class="meta">${esc(t('noHistory'))}</p>`}</div>`);
+  } catch (e) {
+    openModal(`<h1>${esc(t('history'))}</h1><p>${esc(t('error'))}: ${esc(e.message)}</p>`);
+  }
+}
+
+async function openSession(id) {
+  openModal(LOADING(t('loading')));
+  try {
+    const d = await api('/api/sessions/' + encodeURIComponent(id));
+    const transcript = (d.history || []).map(m =>
+      `<p><span class="who">${m.role === 'user' ? esc(t('you')) : esc(who(d.settings?.character))}:</span> ${esc(m.content)}</p>`).join('');
+    openModal(`<h1>${esc(fmtDate(d.started))}</h1><div class="meta">${esc(topicText(d.settings || {}))}</div>
+      ${d.review ? renderReview(d.review)
+                 : `<p style="margin-top:20px"><button class="primary" data-review="${esc(id)}">${esc(t('makeReview'))}</button></p>`}
+      <details><summary>${esc(t('fullConv'))}</summary><div class="transcript">${transcript}</div></details>
+      <div class="modal-actions"><button class="secondary" data-modal="history">${esc(t('backHistory'))}</button></div>`);
+  } catch (e) {
+    openModal(`<p>${esc(t('error'))}: ${esc(e.message)}</p>`);
+  }
+}
+
+async function reviewPast(id) {
+  openModal(LOADING(t('preparingReview')));
+  try { await api('/api/review', { id, native: S.settings.native }); } catch (e) { toast(t('error') + ': ' + e.message); }
+  openSession(id);
+}
+
+// ── Setup screen ─────────────────────────────────────────────────────────────
+
+function renderChips(container, items, key) {
+  let roleplay = false;
+  container.innerHTML = items.map(i => {
+    const sep = i.roleplay && !roleplay ? `<div class="chip-group">${esc(t('roleplays'))}</div>` : '';
+    roleplay ||= !!i.roleplay;
+    return sep + `<button class="chip${S.settings[key] === i.id ? ' on' : ''}" data-id="${esc(i.id)}">${esc(i.label)}</button>`;
+  }).join('');
+  container.onclick = e => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    S.settings[key] = b.dataset.id;
+    saveSettings();
+    $$('.chip', container).forEach(c => c.classList.toggle('on', c === b));
+  };
+}
+
+// ── People ───────────────────────────────────────────────────────────────────
+
+function setHeader() {
+  const p = person();
+  if (!p) return;
+  $('#hdrAvatar').textContent = p.short[0];
+  $('#hdrAvatar').style.background = p.color;
+  $('#hdrName').textContent = p.name;
+  document.title = `${p.short} · ${t('convIn', { lang: t('langName.' + p.lang) })}`;
+}
+
+async function loadPeople() {
+  try { S.chars = await api('/api/characters'); } catch { return; }
+  renderPeople();
+}
+
+function renderPeople() {
+  if (!S.chars?.length) return;
+  const lang = S.settings.lang;
+  const mine = S.chars.filter(c => c.lang === lang);
+  if (!mine.some(c => c.id === S.settings.character)) {
+    const id = [S.settings.charByLang[lang], langInfo(lang)?.default_character, mine[0]?.id]
+      .find(x => mine.some(c => c.id === x));
+    if (id) { pickPerson(id); return; }
+  }
+  $('#people').innerHTML = mine.map(c => {
+    const n = c.memory.conversations;
+    const badge = n ? `<span class="knows">${esc(plural('talks', n))}${c.memory.student_name ? ' · ' + esc(t('knowsYou')) : ''}</span>`
+                    : `<span class="knows new">${esc(t('notMet'))}</span>`;
+    const tl = c.tagline[uiLang()] || c.tagline.en;
+    return `<button class="person${c.id === S.settings.character ? ' on' : ''}" data-person="${esc(c.id)}" style="--pc:${esc(c.color)}" title="${esc(tl)}">
+      <span class="pav">${esc(c.short[0])}</span>
+      <span><b>${esc(c.short)}</b>, ${c.age}<div class="where">${esc(c.city)}, ${esc(c.country)}</div>
+        <div class="tl">${esc(tl)}</div>${badge}</span></button>`;
+  }).join('');
+  renderPersonMem();
+  setHeader();
+}
+
+function renderPersonMem() {
+  const p = person();
+  const m = p?.memory;
+  $('#personMem').innerHTML = !m?.conversations ? esc(t('firstTime', { who: p?.short || '' }))
+    : `${esc(t('lastMet', { when: fmtDate(m.last_talk) }))} · <a data-memory="${esc(p.id)}">${esc(t('whatRemembers', { who: p.short }))}</a>`;
+}
+
+function pickPerson(id) {
+  const p = S.chars?.find(c => c.id === id);
+  if (!p) return;
+  S.settings.character = id;
+  S.settings.lang = p.lang;
+  S.settings.charByLang[p.lang] = id;
+  S.settings.voice = p.voice;  // their own regional voice
+  saveSettings();
+  if (!$$('.person').some(b => b.dataset.person === id)) { applyUi(); return; }  // another language: redraw it all
+  $$('.person').forEach(b => b.classList.toggle('on', b.dataset.person === id));
+  renderVoices();
+  renderPersonMem();
+  setHeader();
+}
+
+async function showMemory(id) {
+  const p = person(id);
+  openModal(LOADING(t('recalling')));
+  try {
+    const m = await api('/api/memory/' + encodeURIComponent(id));
+    const li = a => a?.length ? `<ul class="mem-list">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="meta">—</p>';
+    openModal(`<h1>${esc(t('whatRemembers', { who: p.short }))}</h1>
+      <div class="meta">${esc(plural('convs', m.conversations || 0))} · ${esc(t('savedIn'))} <code>memories/${esc(id)}.json</code></div>
+      ${m.student_name ? `<h2>${esc(t('yourName'))}</h2><p>${esc(m.student_name)}</p>` : ''}
+      <h2>${esc(t('aboutYou'))}</h2>${li(m.about_student)}
+      <h2>${esc(t('toldYou', { who: p.short }))}</h2>${li(m.told_student)}
+      <h2>${esc(t('relationship'))}</h2><p>${esc(m.relationship || '—')}</p>
+      <h2>${esc(t('yourTalks'))}</h2>${m.episodes?.length
+        ? `<ul class="mem-list">${[...m.episodes].reverse().map(e => `<li><b>${esc(e.date)}</b> · ${esc(e.summary)}</li>`).join('')}</ul>`
+        : `<p>${esc(m.last_conversation || '—')}</p>`}
+      <h2>${esc(t('forNext'))}</h2>${li(m.follow_ups)}
+      <div class="modal-actions"><button class="danger" data-forget="${esc(id)}">${esc(t('forget'))}</button>
+        <button class="secondary" data-modal="close">${esc(t('close'))}</button></div>`);
+  } catch (e) { openModal(`<p>${esc(t('error'))}: ${esc(e.message)}</p>`); }
+}
+
+async function forgetPerson(id) {
+  if (!confirm(t('forgetConfirm', { who: who(id) }))) return;
+  await fetch('/api/memory/' + encodeURIComponent(id), { method: 'DELETE' });
+  closeModal();
+  loadPeople();
+}
+
+async function loadOptions() {
+  S.opts = await api('/api/options');
+  S.chars = (S.opts.characters || []).map(c => ({ ...c, memory: { conversations: 0 } }));
+  const d = S.opts.defaults;
+  S.settings.character ||= d.character;
+  S.settings.lang = S.chars.find(c => c.id === S.settings.character)?.lang || S.settings.lang || d.lang;
+  S.settings.native ||= d.native;
+  S.settings.gender ||= d.gender || 'masculino';
+  S.settings.level ||= d.level;
+  S.settings.scenario ||= d.scenario;
+  $('#myName').value = S.settings.name || '';
+  $('#myGender').value = S.settings.gender;
+  $('#myNative').innerHTML = S.opts.native.map(n => `<option value="${esc(n.code)}">${esc(n.name)}</option>`).join('');
+  $('#myNative').value = S.settings.native;
+  $('#uiMode').value = S.settings.uiMode;
+  saveSettings();
+  applyUi();
+  loadPeople();
+  $('#rate').value = S.settings.rate;
+  $('#pause').value = String(S.settings.pauseMs);
+  $('#bargeIn').checked = S.settings.bargeIn;
+}
+
+// Draw everything that depends on the languages: the interface, the language chips,
+// the people, voices, levels and topics.
+function applyUi() {
+  UI = uiLang();
+  applyStatic();
+  const lang = S.settings.lang;
+  $('#langs').innerHTML = S.opts.languages.map(l =>
+    `<button class="chip${l.code === lang ? ' on' : ''}" data-lang="${esc(l.code)}">${esc(l.name)}</button>`).join('');
+  $('#genderRow').hidden = !langInfo(lang)?.gendered;
+  renderChips($('#levels'), S.opts.levels.map(id => ({ id, label: t('levels.' + id) })), 'level');
+  renderChips($('#scenarios'), S.opts.scenarios.map(s => ({ ...s, label: t('scenarios.' + s.id) })), 'scenario');
+  renderPeople();
+  renderVoices();
+  renderPersonMem();
+  setHeader();
+  if (!S.started) $('#topicLabel').textContent = t('convIn', { lang: t('langName.' + lang) });
+  if (S.lastStatus) showStatus(S.lastStatus);
+  refresh();
+}
+
+function renderVoices() {
+  const voices = langInfo()?.voices || [];
+  $('#voice').innerHTML = voices.map(v => `<option value="${esc(v.code)}">${esc(v.label)}</option>`).join('');
+  if (!voices.some(v => v.code === S.settings.voice)) S.settings.voice = person()?.voice || voices[0]?.code;
+  $('#voice').value = S.settings.voice;
+}
+
+function pickLanguage(code) {
+  if (code === S.settings.lang) return;
+  S.settings.lang = code;
+  saveSettings();
+  applyUi();  // renderPeople picks your last person in that language
+}
+
+async function pollStatus() {
+  for (;;) {
+    let st = null;
+    try { st = await api('/api/status'); } catch { /* server restarting */ }
+    if (st) { S.lastStatus = st; showStatus(st); }
+    await sleep(S.ready ? 5000 : 1500);  // keep watching, so a restart shows up in the header
+  }
+}
+
+function showStatus(st) {
+  for (const [k, id] of [['llm', '#stLLM'], ['stt', '#stSTT']]) {
+    $(id).className = 'st ' + st[k];
+    $('span', $(id)).textContent = statusText(st, k);
+  }
+  const all = st.llm === 'ready' && st.stt === 'ready';
+  const err = st.llm === 'error' || st.stt === 'error';
+  $('#btnStart').disabled = !all;
+  $('#health').className = 'health ' + (all ? 'ready' : err ? 'error' : 'starting');
+  $('#healthText').textContent = t(all ? 'allReady' : err ? 'error' : S.ready ? 'restarting' : 'loading');
+  $('#health').title = `${statusText(st, 'llm')}
+${statusText(st, 'stt')}`;
+  if (all && !S.ready) {  // first time ready: catch up on memories, refresh the cards
+    api('/api/memory/sync', {}).then(loadPeople).catch(() => {});
+  }
+  S.ready = all;
+}
+
+// ── Toast ────────────────────────────────────────────────────────────────────
+
+let toastTimer = null;
+function toast(msg, ms = 3500) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// ── Wiring ───────────────────────────────────────────────────────────────────
+
+function orbClick() {
+  if (!S.started) { $('#setup').classList.remove('hidden'); return; }
+  if (S.turn || speaker.active) { interruptElena(); speaker.stop(); return; }
+  setMic(!S.micOn);
+}
+
+$('#btnStart').onclick = startConversation;
+$('#btnNew').onclick = openSetup;
+$('#btnReview').onclick = finishAndReview;
+$('#btnHistory').onclick = openHistory;
+$('#orb').onclick = orbClick;
+$('#modalClose').onclick = closeModal;
+
+$('#typeForm').onsubmit = e => {
+  e.preventDefault();
+  sendTyped($('#typeInput').value);
+  $('#typeInput').value = '';
+};
+
+$('#voice').onchange = e => {
+  S.settings.voice = e.target.value;
+  saveSettings();
+  if (!S.turn) sayOnce(langInfo()?.sample || 'Hola', S.settings.rate);
+};
+$('#rate').onchange = e => { S.settings.rate = e.target.value; saveSettings(); };
+$('#pause').onchange = e => {
+  S.settings.pauseMs = Number(e.target.value);
+  saveSettings();
+  S.vad?.setOptions({ redemptionMs: S.settings.pauseMs });
+};
+$('#bargeIn').onchange = e => { S.settings.bargeIn = e.target.checked; saveSettings(); };
+$('#myName').oninput = e => { S.settings.name = e.target.value.trim(); saveSettings(); };
+$('#myGender').onchange = e => { S.settings.gender = e.target.value; saveSettings(); };
+$('#myNative').onchange = e => { S.settings.native = e.target.value; saveSettings(); applyUi(); };
+$('#uiMode').onchange = e => { S.settings.uiMode = e.target.value; saveSettings(); applyUi(); };
+$('#langs').onclick = e => { const b = e.target.closest('[data-lang]'); if (b) pickLanguage(b.dataset.lang); };
+$('#mic').onchange = async e => {
+  S.settings.micId = e.target.value;
+  saveSettings();
+  if (S.vad && S.micOn) { await setMic(false); await setMic(true); }  // reopen on the new device
+};
+navigator.mediaDevices?.addEventListener?.('devicechange', listMics);
+$('#onlyIssues').onchange = e => $('#corrections').classList.toggle('only-issues', e.target.checked);
+
+$('#messages').addEventListener('click', e => {
+  const w = e.target.closest('.w');
+  if (w) { e.stopPropagation(); showWord(w); return; }
+  const act = e.target.closest('[data-act]');
+  if (act) { messageAction(act.closest('.msg'), act.dataset.act); return; }
+  const user = e.target.closest('.msg.user');
+  if (user?.dataset.cid) {
+    const card = document.getElementById(user.dataset.cid);
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('flash');
+      setTimeout(() => card.classList.remove('flash'), 1200);
+    }
+  }
+});
+
+document.addEventListener('click', e => {
+  const say = e.target.closest('[data-say]');
+  if (say) { sayOnce(say.dataset.say); return; }
+  const m = e.target.closest('[data-modal]');
+  if (m) {
+    const a = m.dataset.modal;
+    if (a === 'continue') { closeModal(); if (S.started) setMic(true); }
+    else if (a === 'new') { closeModal(); openSetup(); }
+    else if (a === 'history') openHistory();
+    else if (a === 'close') closeModal();
+    return;
+  }
+  const pp = e.target.closest('[data-person]');
+  if (pp) { pickPerson(pp.dataset.person); return; }
+  const mm = e.target.closest('[data-memory]');
+  if (mm) { showMemory(mm.dataset.memory); return; }
+  const fg = e.target.closest('[data-forget]');
+  if (fg) { forgetPerson(fg.dataset.forget); return; }
+  const s = e.target.closest('[data-session]');
+  if (s) { openSession(s.dataset.session); return; }
+  const rv = e.target.closest('[data-review]');
+  if (rv) { reviewPast(rv.dataset.review); return; }
+  if (!e.target.closest('#pop')) hidePop();
+});
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { hidePop(); closeModal(); return; }
+  const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  if (e.code === 'Space' && !typing && S.started && $('#modal').classList.contains('hidden')) {
+    e.preventDefault();
+    orbClick();
+  }
+});
+
+UI = uiLang();
+applyStatic();
+loadOptions().catch(e => toast(t('noServer', { msg: e.message }), 8000));
+pollStatus();
+refresh();

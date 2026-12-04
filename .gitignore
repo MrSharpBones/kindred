@@ -1,0 +1,21 @@
+# Your own settings (holds your LM Studio API key) - see config.example.json
+config.json
+
+# Personal data: what the characters remember, transcripts, diagnostics
+memories/
+sessions/
+logs/
+*.forgotten.json
+
+# Audio and model files from the old prototype (not used by the app)
+response.mp3
+response.wav
+model.onnx
+voices-v1.0.bin
+voices.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

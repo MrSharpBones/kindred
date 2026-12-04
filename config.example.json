@@ -1,0 +1,19 @@
+{
+  "lmstudio": {
+    "url": "http://127.0.0.1:1234/v1/",
+    "api_key": "lm-studio",
+    "model": "google/gemma-4-e4b",
+    "context_length": 32768,
+    "auto_start": true
+  },
+  "whisper": {
+    "model": "small",
+    "device": "cpu",
+    "compute_type": "int8",
+    "beam_size": 3
+  },
+  "student_gender": "masculino",
+  "port": 8765,
+  "open_browser": true,
+  "app_window": true
+}

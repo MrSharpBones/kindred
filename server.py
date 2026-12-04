@@ -1,0 +1,887 @@
+"""Kindred: hands-free conversation practice in Spanish, English or French, with people
+who remember you.
+
+Run:  python server.py   (or double-click "Start Spanish Tutor.bat")
+
+Starts LM Studio's server and loads Gemma if needed, loads Whisper, then
+opens the conversation page in your browser.
+"""
+
+import asyncio
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+import edge_tts
+import numpy as np
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from openai import AsyncOpenAI, OpenAI
+
+import characters
+import langs
+import prompts
+import world
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+SESSIONS = ROOT / "sessions"
+SESSIONS.mkdir(exist_ok=True)
+MEMORIES = ROOT / "memories"
+MEMORIES.mkdir(exist_ok=True)
+# Changes whenever the Python code changes, so a relaunch can tell it should replace
+# an older server that's still running.
+CODE_VERSION = str(int(max(p.stat().st_mtime for p in ROOT.glob("*.py"))))
+
+# ── Config ────────────────────────────────────────────────────────────────────
+
+DEFAULT_CONFIG = {
+    "lmstudio": {
+        "url": "http://127.0.0.1:1234/v1/",
+        "api_key": "lm-studio",
+        "model": "google/gemma-4-e4b",
+        "context_length": 32768,
+        "auto_start": True,
+    },
+    "whisper": {"model": "small", "device": "cpu", "compute_type": "int8", "beam_size": 3},
+    "student_gender": "masculino",  # masculino | femenino | "" (neutral)
+    "port": 8765,
+    "open_browser": True,
+}
+
+
+def load_config() -> dict:
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    path = ROOT / "config.json"
+    if path.exists():
+        user = json.loads(path.read_text(encoding="utf-8"))
+        for key, val in user.items():
+            if isinstance(val, dict) and isinstance(cfg.get(key), dict):
+                cfg[key].update(val)
+            else:
+                cfg[key] = val
+    return cfg
+
+
+CFG = load_config()
+LM = CFG["lmstudio"]
+llm = AsyncOpenAI(base_url=LM["url"], api_key=LM["api_key"])
+MODEL_ID = LM["model"]
+NO_THINK = {"reasoning_effort": "none"}  # Gemma 4 otherwise "thinks" for seconds first
+
+# Voices per language: the pack's list, plus each person's own regional voice.
+VOICES = {code: list(pack.VOICES) for code, pack in langs.PACKS.items()}
+for _c in characters.CHARACTERS.values():
+    if _c["voice"] not in {v for _, v in VOICES[_c["lang"]]}:
+        VOICES[_c["lang"]].append((f"{_c['short']} — {_c['country']}", _c["voice"]))
+VOICE_CODES = {v for vs in VOICES.values() for _, v in vs}
+
+# Status for the page: a state, plus a message code (and argument) that the page
+# shows in its own language; *_detail is the same message in English, for logs.
+STATUS_TEXT = {
+    "waiting": "Waiting…",
+    "lms_start": "Starting LM Studio's server…",
+    "ctx_widen": "Reloading the model with a {arg}-token context…",
+    "loading": "Loading {arg} onto the GPU…",
+    "no_lms": "Can't find 'lms'; open LM Studio and load the model by hand.",
+    "warming": "Warming up the model…",
+    "ready": "{arg} ready",
+    "restarting": "LM Studio closed; reloading the model…",
+    "error": "LM Studio error: {arg}",
+    "stt_loading": "Loading Whisper ({arg})…",
+    "stt_ready": "Whisper {arg} ready",
+    "stt_error": "Whisper error: {arg}",
+}
+status = {"llm": "starting", "llm_code": "waiting", "llm_arg": "", "llm_detail": "Waiting…",
+          "stt": "starting", "stt_code": "waiting", "stt_arg": "", "stt_detail": "Waiting…"}
+
+
+def set_status(kind: str, code: str, arg="", state: str | None = None):
+    """kind: 'llm' or 'stt'."""
+    status.update({f"{kind}_code": code, f"{kind}_arg": str(arg),
+                   f"{kind}_detail": STATUS_TEXT[code].format(arg=arg)})
+    if state:
+        status[kind] = state
+
+
+stt_model = None
+
+# ── Startup: LM Studio + Whisper (background threads) ────────────────────────
+
+
+def find_lms() -> str | None:
+    found = shutil.which("lms")
+    if found:
+        return found
+    candidate = Path.home() / ".lmstudio" / "bin" / ("lms.exe" if sys.platform == "win32" else "lms")
+    return str(candidate) if candidate.exists() else None
+
+
+def run_lms(lms: str, *args, timeout=900) -> subprocess.CompletedProcess:
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    return subprocess.run(
+        [lms, *args], capture_output=True, text=True, encoding="utf-8",
+        errors="replace", timeout=timeout, creationflags=flags,
+    )
+
+
+def start_llm():
+    global MODEL_ID
+    try:
+        lms = find_lms()
+        if LM.get("auto_start") and lms:
+            set_status("llm", "lms_start")
+            port = str(urlparse(LM["url"]).port or 1234)
+            run_lms(lms, "server", "start", "-p", port, timeout=120)
+
+            loaded = []
+            ps = run_lms(lms, "ps", "--json", timeout=60)
+            try:
+                loaded = json.loads(ps.stdout or "[]")
+            except json.JSONDecodeError:
+                pass
+            match = [m for m in loaded if LM["model"] in (m.get("modelKey"), m.get("identifier"))]
+            if match and (match[0].get("contextLength") or 0) < LM["context_length"]:
+                # loaded with a smaller context than configured: reload it
+                set_status("llm", "ctx_widen", LM["context_length"])
+                run_lms(lms, "unload", match[0]["identifier"], timeout=120)
+                match = []
+            if match:
+                MODEL_ID = match[0]["identifier"]
+            else:
+                set_status("llm", "loading", LM["model"])
+                r = run_lms(lms, "load", LM["model"], "--gpu", "max",
+                            "-c", str(LM["context_length"]), "--parallel", "2", "-y")
+                if r.returncode != 0:
+                    raise RuntimeError((r.stdout + r.stderr).strip()[-400:])
+                MODEL_ID = LM["model"]
+        elif LM.get("auto_start"):
+            set_status("llm", "no_lms")
+
+        # Wait for the API and warm the model up so the first reply is fast.
+        set_status("llm", "warming")
+        client = OpenAI(base_url=LM["url"], api_key=LM["api_key"])
+        last_err = None
+        for _ in range(60):
+            try:
+                client.chat.completions.create(
+                    model=MODEL_ID, max_tokens=1, extra_body=NO_THINK,
+                    messages=[{"role": "user", "content": "Hola"}],
+                )
+                set_status("llm", "ready", MODEL_ID, state="ready")
+                print(f"[LLM] {MODEL_ID} ready")
+                return
+            except Exception as e:  # server still starting, or model not loaded
+                last_err = e
+                time.sleep(2)
+        raise RuntimeError(str(last_err))
+    except Exception as e:
+        set_status("llm", "error", e, state="error")
+        print(f"[LLM] ERROR: {e}")
+
+
+def llm_state() -> str:
+    """'loaded', 'not-loaded', 'small-context', or 'down' (LM Studio isn't answering)."""
+    import urllib.error
+    import urllib.request
+    base = LM["url"].split("/v1")[0]
+    req = urllib.request.Request(f"{base}/api/v0/models/{MODEL_ID}",
+                                 headers={"Authorization": f"Bearer {LM['api_key']}"})
+    try:
+        with urllib.request.urlopen(req, timeout=4) as r:
+            info = json.loads(r.read())
+    except urllib.error.HTTPError:
+        return "not-loaded"
+    except Exception:
+        return "down"
+    state = info.get("state", "not-loaded")
+    if state == "loaded" and (info.get("loaded_context_length") or LM["context_length"]) < LM["context_length"]:
+        return "small-context"  # auto-loaded by LM Studio with its default, smaller context
+    return state
+
+
+_recovering = threading.Lock()
+
+
+def recover_llm(reason: str):
+    """LM Studio quit or dropped the model: start it again and reload (one at a time)."""
+    if not _recovering.acquire(blocking=False):
+        return
+    try:
+        print(f"[LLM] {reason}: restarting LM Studio and reloading the model")
+        set_status("llm", "restarting", state="starting")
+        start_llm()
+    finally:
+        _recovering.release()
+
+
+def watchdog():
+    """Keep an eye on LM Studio; bring the model back if it disappears."""
+    misses, since_error = 0, 0
+    while True:
+        time.sleep(10)
+        if not LM.get("auto_start") or _recovering.locked():
+            continue
+        if status["llm"] == "error":  # a failed start: try again every minute
+            since_error += 10
+            if since_error >= 60:
+                since_error = 0
+                threading.Thread(target=recover_llm, args=("retry after error",), daemon=True).start()
+            continue
+        if status["llm"] != "ready":
+            continue
+        state = llm_state()
+        misses = misses + 1 if state != "loaded" else 0
+        if misses >= 2:  # two checks in a row (~20 s), so a brief hiccup doesn't trigger it
+            misses = 0
+            recover_llm(f"model {state}")
+
+
+def start_stt():
+    global stt_model
+    from faster_whisper import WhisperModel
+
+    w = CFG["whisper"]
+    set_status("stt", "stt_loading", w["model"])
+    try:
+        model = WhisperModel(w["model"], device=w["device"], compute_type=w["compute_type"])
+    except Exception as e:
+        if w["device"] == "cpu":
+            set_status("stt", "stt_error", e, state="error")
+            return
+        print(f"[STT] {w['device']} failed ({e}); falling back to CPU")
+        model = WhisperModel(w["model"], device="cpu", compute_type="int8")
+    list(model.transcribe(np.zeros(16000, dtype=np.float32), language="es")[0])  # warm-up
+    stt_model = model
+    set_status("stt", "stt_ready", w["model"], state="ready")
+    print(f"[STT] Whisper {w['model']} ready")
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+# What Whisper "hears" in silence (it was trained on subtitled videos).
+HALLUCINATIONS = tuple(h for pack in langs.PACKS.values() for h in pack.HALLUCINATIONS)
+
+
+def _transcribe(audio: np.ndarray, lang: str) -> str:
+    segments, _ = stt_model.transcribe(
+        audio, language=langs.get(lang).WHISPER, beam_size=CFG["whisper"]["beam_size"],
+        condition_on_previous_text=False, vad_filter=False,
+    )
+    parts = []
+    for s in segments:
+        if s.no_speech_prob > 0.6 and s.avg_logprob < -1.0:
+            continue
+        text = s.text.strip()
+        if text and not any(h in text.lower() for h in HALLUCINATIONS):
+            parts.append(text)
+    return " ".join(parts).strip()
+
+
+def clean_for_tts(text: str) -> str:
+    text = re.sub(r",?\s*\[[^\]\n]{1,40}\]", "", text)  # a stray "[nombre]" placeholder
+    text = re.sub(r"[*_#`~>|]", "", text)
+    text = re.sub(r"(\w+)/[ao]s?\b", r"\1", text)  # guapo/a -> guapo
+    text = re.sub(r"(\w+)(?:·e|\(e\))(s?)(?!\w)", r"\1\2", text)  # content·e, content(e) -> content
+    text = "".join(
+        ch for ch in text
+        if not unicodedata.category(ch).startswith("So") and unicodedata.category(ch) != "Cs"
+    )
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def normalize_history(L, history: list, scenario: str | None, memory: dict | None = None,
+                      name: str = "") -> list:
+    """Clean roles, merge consecutive same-role turns (Gemma needs strict
+    alternation), make it start with a user turn, and trim to fit context."""
+    msgs = []
+    for m in history or []:
+        role, content = m.get("role"), (m.get("content") or "").strip()
+        if role not in ("user", "assistant") or not content:
+            continue
+        if msgs and msgs[-1]["role"] == role:
+            msgs[-1]["content"] += "\n" + content
+        else:
+            msgs.append({"role": role, "content": content})
+
+    budget = int(LM["context_length"] * 4 * 0.55)  # ~4 chars/token, leave room
+    trimmed = False
+    while len(msgs) > 2 and sum(len(m["content"]) for m in msgs) > budget:
+        msgs.pop(0)
+        trimmed = True
+        if msgs and msgs[0]["role"] == "assistant":
+            msgs.pop(0)
+
+    if not msgs or msgs[0]["role"] == "assistant":
+        trigger = L.T["continue"] if trimmed else prompts.start_trigger(L, scenario, memory, name)
+        msgs.insert(0, {"role": "user", "content": trigger})
+    return msgs
+
+
+BOUNDARY = re.compile(r'(?:[.!?…]+["»”)\]]*\s+|\n+)')
+
+
+def split_ready(buf: str, min_len: int) -> tuple[list[str], str]:
+    out, start = [], 0
+    for m in BOUNDARY.finditer(buf):
+        chunk = buf[start:m.end()].strip()
+        if len(chunk) >= min_len:
+            out.append(chunk)
+            start = m.end()
+    return out, buf[start:]
+
+
+async def llm_json(system: str, user: str, schema: dict, max_tokens=600) -> dict:
+    r = await llm.chat.completions.create(
+        model=MODEL_ID, temperature=0.2, max_tokens=max_tokens, extra_body=NO_THINK,
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+        response_format={"type": "json_schema",
+                         "json_schema": {"name": "out", "strict": True, "schema": schema}},
+    )
+    text = r.choices[0].message.content or ""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        m = re.search(r"\{.*\}", text, re.S)
+        if m:
+            return json.loads(m.group(0))
+        raise
+
+
+def sse(obj: dict) -> str:
+    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+
+def session_path(sid: str) -> Path:
+    if not re.fullmatch(r"[\w-]{1,80}", sid or ""):
+        raise HTTPException(400, "bad session id")
+    return SESSIONS / f"{sid}.json"
+
+
+def helper_vars(settings: dict, char: dict | None = None) -> dict:
+    """For the correction / translation / review prompts: the language being
+    practised (the person's) and the learner's own language."""
+    char = char or characters.get(settings.get("character"))
+    return prompts.helper_vars(characters.pack(char), langs.native_name(settings.get("native")), settings, char)
+
+
+# ── App ───────────────────────────────────────────────────────────────────────
+
+app = FastAPI(title="Kindred")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/")
+async def index():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/status")
+async def get_status():
+    return {**status, "version": CODE_VERSION}
+
+
+@app.post("/api/shutdown")
+async def shutdown(request: Request):
+    """Lets a newer launch replace this server (only from this computer)."""
+    if request.client and request.client.host not in ("127.0.0.1", "::1"):
+        raise HTTPException(403)
+    print("\n  A newer version is starting; closing this one.")
+    threading.Timer(0.3, lambda: os._exit(0)).start()
+    return {"ok": True}
+
+
+@app.get("/api/options")
+async def options():
+    return {
+        "languages": [{"code": code, "name": pack.AUTONYM, "gendered": bool(pack.GENDER),
+                       "dangling": pack.DANGLING, "sample": pack.VOICE_SAMPLE,
+                       "default_character": pack.DEFAULT_CHARACTER,
+                       "voices": [{"label": l, "code": c} for l, c in VOICES[code]]}
+                      for code, pack in langs.PACKS.items()],
+        "native": [{"code": c, "name": n} for c, n, _ in langs.NATIVE],
+        "levels": prompts.LEVEL_IDS,
+        "scenarios": [{"id": k, "roleplay": k in prompts.ROLEPLAY} for k in prompts.SCENARIO_IDS],
+        "characters": characters.public_list(),
+        "defaults": {"level": prompts.DEFAULT_LEVEL, "scenario": prompts.DEFAULT_SCENARIO,
+                     "lang": langs.DEFAULT, "native": "en", "character": characters.DEFAULT_CHARACTER,
+                     "gender": CFG.get("student_gender") or "masculino"},
+    }
+
+
+@app.post("/api/transcribe")
+async def transcribe(request: Request):
+    if stt_model is None:
+        raise HTTPException(503, "Whisper is still loading")
+    lang = request.query_params.get("lang") or langs.DEFAULT
+    body = await request.body()
+    audio = np.frombuffer(body, dtype=np.float32)
+    if audio.size < 16000 * 0.3:
+        return {"text": ""}
+    t = time.time()
+    text = await asyncio.to_thread(_transcribe, audio, lang)
+    print(f"[STT] {audio.size / 16000:.1f}s audio -> {time.time() - t:.2f}s: {text}")
+    return {"text": text}
+
+
+@app.post("/api/chat")
+async def chat(req: dict):
+    settings = req.get("settings") or {}
+    cid = settings.get("character")
+    char = characters.get(cid)
+    L = characters.pack(char)  # the language they speak
+    scenario = settings.get("scenario")
+    memory = None if prompts.is_roleplay(scenario) else load_memory(cid)
+    # one small "what happened today" per conversation (stable for the whole session)
+    now_text, season_key = world.now_for(char, L)  # their local time, season and festivities
+    moments = characters.moments_for(char, season_key)
+    today = random.Random(str(req.get("session") or "")).choice(moments) if moments else ""
+    gender = settings.get("gender") or CFG.get("student_gender")
+    name = re.sub(r"[^\w\s'-]", "", str(settings.get("name") or ""))[:40].strip()
+    system = prompts.system_prompt(L, char, settings.get("level"), scenario,
+                                   gender, memory, today, now_text, name)
+    messages = [{"role": "system", "content": system}]
+    messages += normalize_history(L, req.get("history"), scenario, memory, name)
+
+    async def gen():
+        buf, full, first = "", "", True
+        try:
+            stream = await llm.chat.completions.create(
+                model=MODEL_ID, messages=messages, stream=True,
+                temperature=0.8, max_tokens=400, extra_body=NO_THINK,
+            )
+            async for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta.content
+                if not delta:
+                    continue
+                full += delta
+                buf += delta
+                yield sse({"type": "delta", "text": delta})
+                # Short first chunk so Elena starts talking quickly.
+                ready, buf = split_ready(buf, 8 if first else 40)
+                for s in ready:
+                    first = False
+                    yield sse({"type": "sentence", "text": s})
+            if buf.strip():
+                yield sse({"type": "sentence", "text": buf.strip()})
+            yield sse({"type": "done", "text": full.strip()})
+        except Exception as e:
+            state = await asyncio.to_thread(llm_state)
+            if state != "loaded" and LM.get("auto_start"):
+                # LM Studio is gone: bring it back; the page waits and asks again
+                threading.Thread(target=recover_llm, args=(f"chat failed, model {state}",), daemon=True).start()
+                yield sse({"type": "error", "retry": True, "text": "The model closed; restarting it…"})
+            else:
+                yield sse({"type": "error", "text": str(e)})
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/tts")
+async def tts(req: dict):
+    text = clean_for_tts(req.get("text", ""))
+    if not text:
+        return Response(status_code=204)
+    voice = req.get("voice") if req.get("voice") in VOICE_CODES else VOICES[langs.DEFAULT][0][1]
+    rate = req.get("rate") or "+0%"
+    if not re.fullmatch(r"[+-]\d{1,2}%", rate):
+        rate = "+0%"
+    pitch = req.get("pitch") or "+0Hz"
+    if not re.fullmatch(r"[+-]\d{1,2}Hz", pitch):
+        pitch = "+0Hz"
+    audio = bytearray()
+    try:
+        async for chunk in edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).stream():
+            if chunk["type"] == "audio":
+                audio.extend(chunk["data"])
+    except Exception as e:
+        raise HTTPException(502, f"edge-tts: {e}")
+    return Response(bytes(audio), media_type="audio/mpeg")
+
+
+@app.post("/api/correct")
+async def correct(req: dict):
+    text = (req.get("text") or "").strip()
+    if not text:
+        return {"status": "correct", "corrected": "", "explanation": ""}
+    context = (req.get("context") or "").strip()
+    v = helper_vars(req.get("settings") or {})
+    user = ((f"Their conversation partner said: «{context}»\n" if context else "")
+            + f"Learner said, in {v['target']}: «{text}»")
+    system = prompts.CORRECTION_SYSTEM.format(**v)
+    try:
+        return await llm_json(system, user, prompts.CORRECTION_SCHEMA, max_tokens=300)
+    except Exception as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/api/log")
+async def client_log(req: Request):
+    """Microphone / page diagnostics from the browser, appended to logs/client.log."""
+    try:
+        body = await req.json()
+    except Exception:
+        return {"ok": False}
+    logs = ROOT / "logs"
+    logs.mkdir(exist_ok=True)
+    f = logs / "client.log"
+    if f.exists() and f.stat().st_size > 1_000_000:
+        f.replace(logs / "client.old.log")
+    line = json.dumps(body, ensure_ascii=False)[:2000]
+    with f.open("a", encoding="utf-8") as fh:
+        fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {line}\n")
+    return {"ok": True}
+
+
+@app.post("/api/translate")
+async def translate(req: dict):
+    text = (req.get("text") or "").strip()
+    context = (req.get("context") or "").strip()
+    if not text:
+        return {"translation": ""}
+    v = helper_vars(req.get("settings") or {})
+    if context and context != text:
+        messages = [{"role": "user", "content": prompts.TRANSLATE_WORD.format(word=text, context=context, **v)}]
+    else:
+        messages = [{"role": "system", "content": prompts.TRANSLATE_TEXT.format(**v)},
+                    {"role": "user", "content": text}]
+    r = await llm.chat.completions.create(
+        model=MODEL_ID, messages=messages, temperature=0.1, max_tokens=300, extra_body=NO_THINK,
+    )
+    return {"translation": (r.choices[0].message.content or "").strip().strip('"')}
+
+
+@app.post("/api/sessions/save")
+async def save_session(req: dict):
+    path = session_path(req.get("id"))
+    existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data = {
+        "id": req["id"],
+        "started": req.get("started") or existing.get("started") or datetime.now().isoformat(),
+        "updated": datetime.now().isoformat(timespec="seconds"),
+        "settings": req.get("settings") or {},
+        "history": req.get("history") or [],
+        "corrections": req.get("corrections") or [],
+        "review": existing.get("review"),
+        "memorized_len": existing.get("memorized_len", 0),
+    }
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True}
+
+
+@app.get("/api/sessions")
+async def list_sessions():
+    out = []
+    for p in sorted(SESSIONS.glob("*.json"), reverse=True):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        turns = sum(1 for m in d.get("history", []) if m.get("role") == "user")
+        if not turns:
+            continue
+        s = d.get("settings", {})
+        char = characters.get(s.get("character"))
+        out.append({
+            "id": d["id"], "started": d.get("started"), "turns": turns,
+            "scenario": prompts.scenario_id(s.get("scenario")),
+            "character": char["short"], "lang": char["lang"],
+            "level": prompts.level_id(s.get("level")),
+            "errors": sum(1 for c in d.get("corrections", []) if c.get("status") == "error"),
+            "has_review": bool(d.get("review")),
+        })
+    return out
+
+
+@app.get("/api/sessions/{sid}")
+async def get_session(sid: str):
+    path = session_path(sid)
+    if not path.exists():
+        raise HTTPException(404)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.post("/api/review")
+async def review(req: dict):
+    path = session_path(req.get("id"))
+    if not path.exists():
+        raise HTTPException(404, "Session not found")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    settings = data.get("settings") or {}
+    char = characters.get(settings.get("character"))
+    partner = char["short"]
+    lines = []
+    for m in data.get("history", []):
+        who = "Learner" if m.get("role") == "user" else partner
+        lines.append(f"{who}: {m.get('content', '')}")
+    flagged = [c for c in data.get("corrections", []) if c.get("status") in ("error", "natural")]
+    corr = "\n".join(f"- [{c['status']}] said «{c.get('original', '')}» → «{c.get('corrected', '')}» ({c.get('explanation', '')})"
+                     for c in flagged) or "(none)"
+    transcript = "\n".join(lines)[-12000:]
+    user = f"CONVERSATION:\n{transcript}\n\nFLAGGED CORRECTIONS:\n{corr}"
+    # explanations in the language you chose now (older sessions didn't save one)
+    native = req.get("native") or settings.get("native")
+    system = prompts.REVIEW_SYSTEM.format(**helper_vars({**settings, "native": native}, char), partner=partner)
+    try:
+        result = await llm_json(system, user, prompts.REVIEW_SCHEMA, max_tokens=1500)
+    except Exception as e:
+        raise HTTPException(502, str(e))
+    data["review"] = result
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return result
+
+
+# ── Memory: each character remembers you between conversations ────────────
+
+memory_lock = asyncio.Lock()
+# How much a character can remember grows with the model's context window.
+_BIG = LM["context_length"] >= 16384
+MEM_CAPS = {"about_student": 40 if _BIG else 15, "told_student": 30 if _BIG else 12,
+            "follow_ups": 6, "episodes": 40}
+MEM_TRANSCRIPT_CHARS = min(40000, int(LM["context_length"] * 4 * 0.45))
+
+
+def memory_path(cid: str) -> Path:
+    if cid not in characters.CHARACTERS:
+        raise HTTPException(404, "unknown character")
+    return MEMORIES / f"{cid}.json"
+
+
+def load_memory(cid: str | None) -> dict:
+    p = memory_path(cid if cid in characters.CHARACTERS else characters.DEFAULT_CHARACTER)
+    if p.exists():
+        try:
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return {"conversations": 0}
+        if "episodes" not in m and m.get("last_conversation"):  # memories from before the diary
+            m["episodes"] = [{"id": "", "date": (m.get("last_talk") or "")[:10],
+                              "summary": m["last_conversation"]}]
+        return m
+    return {"conversations": 0}
+
+
+def _needs_memory(d: dict) -> bool:
+    s = d.get("settings") or {}
+    hist = d.get("history") or []
+    return (not prompts.is_roleplay(s.get("scenario"))
+            and sum(1 for m in hist if m.get("role") == "user") >= 2
+            and len(hist) > d.get("memorized_len", 0))
+
+
+async def remember_session(path: Path) -> str | None:
+    """Fold one conversation into its character's memory. Returns the character id."""
+    d = json.loads(path.read_text(encoding="utf-8"))
+    if not _needs_memory(d):
+        return None
+    cid = (d.get("settings") or {}).get("character") or characters.DEFAULT_CHARACTER
+    if cid not in characters.CHARACTERS:
+        return None
+    char = characters.CHARACTERS[cid]
+    L = characters.pack(char)
+    hist = d["history"]
+    mem = load_memory(cid)
+    current = {k: mem.get(k) for k in prompts.MEMORY_SCHEMA["required"] if mem.get(k)}
+    lines = [f"{L.T['student'] if m['role'] == 'user' else char['short']}: {m['content']}" for m in hist]
+    transcript = "\n".join(lines)[-MEM_TRANSCRIPT_CHARS:]
+    user = (f"{L.T['mem_current']}:\n{json.dumps(current, ensure_ascii=False, indent=1) if current else L.T['mem_empty']}"
+            f"\n\n{L.T['mem_new']}:\n{transcript}")
+    system = L.MEMORY_SYSTEM.format(name=char["name"], short=char["short"],
+                                          max_facts=MEM_CAPS["about_student"], max_told=MEM_CAPS["told_student"])
+    t = time.time()
+    new = await llm_json(system, user, prompts.MEMORY_SCHEMA, max_tokens=3000)
+    for k in ("about_student", "told_student", "follow_ups"):
+        new[k] = new.get(k, [])[:MEM_CAPS[k]]
+    first_time = d.get("memorized_len", 0) == 0
+    mem.update(new)
+    mem["conversations"] = mem.get("conversations", 0) + (1 if first_time else 0)
+    mem["last_talk"] = d.get("updated") or datetime.now().isoformat(timespec="seconds")
+    # diary: one line per conversation (re-remembering a session replaces its line)
+    episodes = [e for e in mem.get("episodes", []) if e.get("id") != path.stem]
+    episodes.append({"id": path.stem, "date": mem["last_talk"][:10], "summary": new.get("last_conversation", "")})
+    mem["episodes"] = episodes[-MEM_CAPS["episodes"]:]
+    memory_path(cid).write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding="utf-8")
+    # re-read: the conversation may have been saved again meanwhile
+    latest = json.loads(path.read_text(encoding="utf-8"))
+    latest["memorized_len"] = len(hist)
+    path.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[MEM] {char['short']} remembered {path.stem} ({time.time() - t:.1f}s)")
+    return cid
+
+
+async def sync_memories(only: str | None = None, skip: str | None = None) -> list[str]:
+    """Remember every conversation not yet folded into memory (oldest first)."""
+    if status["llm"] != "ready":
+        return []
+    done = []
+    async with memory_lock:
+        for p in sorted(SESSIONS.glob("*.json")):
+            if p.stem == skip:
+                continue
+            try:
+                d = json.loads(p.read_text(encoding="utf-8"))
+                cid = (d.get("settings") or {}).get("character") or characters.DEFAULT_CHARACTER
+                if only and cid != only:
+                    continue
+                if _needs_memory(d) and (r := await remember_session(p)):
+                    done.append(r)
+            except Exception as e:
+                print(f"[MEM] {p.stem}: {e}")
+    return done
+
+
+def memory_summary(cid: str) -> dict:
+    m = load_memory(cid)
+    return {"conversations": m.get("conversations", 0), "student_name": m.get("student_name", ""),
+            "last_talk": m.get("last_talk", "")}
+
+
+@app.get("/api/characters")
+async def list_characters():
+    return [{**c, "memory": memory_summary(c["id"])} for c in characters.public_list()]
+
+
+@app.post("/api/memory/sync")
+async def memory_sync(req: dict):
+    """Called when you pick someone to talk to, and after a session: catches up on
+    any finished conversations. `skip` = the conversation still in progress."""
+    only = req.get("character") or None
+    if only and only not in characters.CHARACTERS:
+        raise HTTPException(404)
+    done = await sync_memories(only, req.get("skip"))
+    return {"updated": done}
+
+
+@app.get("/api/memory/{cid}")
+async def get_memory(cid: str):
+    memory_path(cid)
+    return load_memory(cid)
+
+
+@app.delete("/api/memory/{cid}")
+async def forget(cid: str):
+    p = memory_path(cid)
+    if p.exists():
+        p.replace(p.with_suffix(".forgotten.json"))  # kept as a backup, never read
+    return {"ok": True}
+
+
+@app.on_event("startup")
+async def _catch_up():
+    async def later():
+        while status["llm"] == "starting":
+            await asyncio.sleep(2)
+        await sync_memories()
+    asyncio.create_task(later())
+
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+
+def find_app_browser() -> str | None:
+    """Edge or Chrome, which can open a page as a standalone app window."""
+    roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    rels = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"]
+    for rel in rels:
+        for root in roots:
+            if root and (p := Path(root) / rel).exists():
+                return str(p)
+    return None
+
+
+def open_ui(url: str):
+    if os.environ.get("ELENA_NO_BROWSER"):
+        return
+    exe = find_app_browser() if CFG.get("app_window", True) else None
+    if exe:
+        try:
+            # maximized: a fixed size can be too small with Windows display scaling
+            subprocess.Popen([exe, f"--app={url}", "--start-maximized"])
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
+def running_status(port: int) -> dict | None:
+    """The /api/status of one of our servers already on this port, if any."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=1.5) as r:
+            st = json.loads(r.read())
+            return st if isinstance(st, dict) and "llm" in st else None
+    except Exception:
+        return None
+
+
+def pid_on_port(port: int) -> int | None:
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
+                             creationflags=flags, timeout=10).stdout
+    except Exception:
+        return None
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[1].endswith(f":{port}") and parts[3] == "LISTENING":
+            return int(parts[4])
+    return None
+
+
+def stop_old_server(port: int) -> bool:
+    """Ask an outdated server of ours to quit (ones from before /api/shutdown get closed)."""
+    import urllib.request
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/shutdown",
+                                                      data=b"{}", method="POST"), timeout=3)
+    except Exception:
+        pid = pid_on_port(port)  # it answered /api/status like ours, so this is our old server
+        if pid and pid != os.getpid():
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+    for _ in range(30):
+        if running_status(port) is None:
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def main():
+    url = f"http://127.0.0.1:{CFG['port']}"
+    old = running_status(CFG["port"])
+    if old is not None:
+        if old.get("version") == CODE_VERSION:
+            print(f"\n  Already running at {url}\n")
+            open_ui(url)
+            return
+        print("\n  An older version is running: closing it and starting the new one…")
+        if not stop_old_server(CFG["port"]):
+            print("  Couldn't close it. Close the other window and launch again.")
+            time.sleep(8)
+            return
+    threading.Thread(target=start_llm, daemon=True).start()
+    threading.Thread(target=start_stt, daemon=True).start()
+    threading.Thread(target=watchdog, daemon=True).start()
+    print(f"\n  Running at {url}\n  (Close this window or press Ctrl+C to quit)\n")
+    if CFG.get("open_browser"):
+        threading.Timer(1.5, lambda: open_ui(url)).start()
+    uvicorn.run(app, host="127.0.0.1", port=CFG["port"], log_level="warning")
+
+
+if __name__ == "__main__":
+    main()
