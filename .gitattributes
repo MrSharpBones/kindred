@@ -2,3 +2,5 @@
 *.bat -text
 *.cmd -text
 *.ps1 -text
+# Shell scripts must have LF line endings, or bash fails on macOS and Linux.
+*.sh text eol=lf

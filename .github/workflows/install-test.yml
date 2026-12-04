@@ -1,0 +1,73 @@
+# Installs Kindred on clean macOS (Apple Silicon) and Ubuntu machines, starts it, and
+# uninstalls it. The AI model isn't downloaded (6 GB, and these machines have no graphics
+# card); everything else is tested for real, including LM Studio's background service.
+name: Install test
+
+on:
+  push:
+    paths: ['install.sh', 'uninstall.sh', 'start-kindred.sh', 'requirements.txt', 'server.py',
+            '.github/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.os }} (${{ matrix.mode }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        mode: [from-folder, one-liner]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install (from a downloaded folder)
+        if: matrix.mode == 'from-folder'
+        run: |
+          bash install.sh --yes --skip-models --no-launch
+          echo "APP=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Install (one-liner, downloading this commit)
+        if: matrix.mode == 'one-liner'
+        working-directory: ${{ runner.temp }}
+        env:
+          KINDRED_SOURCE_URL: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.tar.gz
+        run: |
+          cat "$GITHUB_WORKSPACE/install.sh" | bash -s -- --yes --skip-models --no-launch
+          if [ "$RUNNER_OS" = macOS ]; then app="$HOME/Library/Application Support/Kindred"
+          else app="$HOME/.local/share/kindred"; fi
+          test -f "$app/server.py"
+          echo "APP=$app" >> "$GITHUB_ENV"
+
+      - name: Check the shortcut
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            test -x "$HOME/Applications/Kindred.app/Contents/MacOS/Kindred"
+            test -f "$HOME/Applications/Kindred.app/Contents/Resources/kindred.icns"
+            plutil -lint "$HOME/Applications/Kindred.app/Contents/Info.plist"
+          else
+            cat "$HOME/.local/share/applications/kindred.desktop"
+            grep -qF "$APP/start-kindred.sh" "$HOME/.local/share/applications/kindred.desktop"
+          fi
+          test -x "$HOME/.lmstudio/bin/lms"
+
+      - name: Start Kindred and check it answers
+        run: bash .github/ci/smoke-test.sh "$APP"
+
+      - name: Run the installer again (should be quick and change nothing)
+        run: |
+          start=$(date +%s)
+          bash "$APP/install.sh" --yes --skip-models --no-launch
+          echo "Second run took $(( $(date +%s) - start )) seconds"
+
+      - name: Uninstall
+        run: |
+          bash "$APP/uninstall.sh" --yes
+          test ! -e "$APP/.venv"
+          test ! -e "$HOME/Applications/Kindred.app"
+          test ! -e "$HOME/.local/share/applications/kindred.desktop"

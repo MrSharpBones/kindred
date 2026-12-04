@@ -122,11 +122,22 @@ stt_model = None
 # ── Startup: LM Studio + Whisper (background threads) ────────────────────────
 
 
+def lmstudio_home() -> Path:
+    """~/.lmstudio, unless LM Studio was told to keep its files elsewhere."""
+    pointer = Path.home() / ".lmstudio-home-pointer"
+    try:
+        if pointer.exists() and (p := pointer.read_text(encoding="utf-8").strip()):
+            return Path(p)
+    except OSError:
+        pass
+    return Path.home() / ".lmstudio"
+
+
 def find_lms() -> str | None:
     found = shutil.which("lms")
     if found:
         return found
-    candidate = Path.home() / ".lmstudio" / "bin" / ("lms.exe" if sys.platform == "win32" else "lms")
+    candidate = lmstudio_home() / "bin" / ("lms.exe" if sys.platform == "win32" else "lms")
     return str(candidate) if candidate.exists() else None
 
 
@@ -794,13 +805,29 @@ async def _catch_up():
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def find_app_browser() -> str | None:
-    """Edge or Chrome, which can open a page as a standalone app window."""
-    roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
-    rels = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"]
-    for rel in rels:
-        for root in roots:
-            if root and (p := Path(root) / rel).exists():
-                return str(p)
+    """A Chromium browser (Edge, Chrome, Chromium, Brave), which can open a page as a
+    standalone app window."""
+    if sys.platform == "win32":
+        roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        rels = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe",
+                r"BraveSoftware\Brave-Browser\Application\brave.exe"]
+        for rel in rels:
+            for root in roots:
+                if root and (p := Path(root) / rel).exists():
+                    return str(p)
+        return None
+    if sys.platform == "darwin":
+        apps = [("Google Chrome", "Google Chrome"), ("Microsoft Edge", "Microsoft Edge"),
+                ("Chromium", "Chromium"), ("Brave Browser", "Brave Browser")]
+        for root in (Path("/Applications"), Path.home() / "Applications"):
+            for app, exe in apps:
+                if (p := root / f"{app}.app" / "Contents" / "MacOS" / exe).exists():
+                    return str(p)
+        return None
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+                 "microsoft-edge", "microsoft-edge-stable", "brave-browser"):
+        if found := shutil.which(name):
+            return found
     return None
 
 
@@ -830,10 +857,16 @@ def running_status(port: int) -> dict | None:
 
 
 def pid_on_port(port: int) -> int | None:
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    if sys.platform != "win32":
+        try:
+            out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+                                 capture_output=True, text=True, timeout=10).stdout
+            return int(out.split()[0]) if out.split() else None
+        except Exception:
+            return None
     try:
         out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
-                             creationflags=flags, timeout=10).stdout
+                             creationflags=subprocess.CREATE_NO_WINDOW, timeout=10).stdout
     except Exception:
         return None
     for line in out.splitlines():
@@ -841,6 +874,18 @@ def pid_on_port(port: int) -> int | None:
         if len(parts) >= 5 and parts[1].endswith(f":{port}") and parts[3] == "LISTENING":
             return int(parts[4])
     return None
+
+
+def kill_pid(pid: int):
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        import signal
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
 
 
 def stop_old_server(port: int) -> bool:
@@ -852,8 +897,7 @@ def stop_old_server(port: int) -> bool:
     except Exception:
         pid = pid_on_port(port)  # it answered /api/status like ours, so this is our old server
         if pid and pid != os.getpid():
-            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
-                           creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+            kill_pid(pid)
     for _ in range(30):
         if running_status(port) is None:
             return True

@@ -3,6 +3,8 @@
 This guide walks you through every step. You don't need to know anything about
 programming. Allow about 30 minutes, most of it waiting for downloads.
 
+**Windows:**
+
 - [Before you start](#before-you-start)
 - [Install: the easy way](#install-the-easy-way)
 - [Install from a download](#install-from-a-download)
@@ -11,7 +13,10 @@ programming. Allow about 30 minutes, most of it waiting for downloads.
 - [Updating](#updating)
 - [Uninstalling](#uninstalling)
 - [Troubleshooting](#troubleshooting)
-- [Installing by hand (Mac, Linux, or if you prefer)](#installing-by-hand)
+
+**Mac and Linux:** [all in one section](#mac-and-linux)
+
+**Any system:** [installing by hand](#installing-by-hand)
 
 ## Before you start
 
@@ -213,9 +218,148 @@ Kindred also writes diagnostics to the `logs` folder. If you're stuck,
 [open an issue](https://github.com/MrSharpBones/kindred/issues) and say what you see.
 Leave out anything personal from your conversations.
 
+## Mac and Linux
+
+### What you need
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| Mac | any Mac with macOS 11 or newer | an Apple Silicon Mac (M1 or newer) with 16 GB of memory |
+| Linux | 64-bit Intel/AMD or ARM; Ubuntu, Debian, Fedora, Arch and similar | an NVIDIA or AMD graphics card with 6 GB of video memory or more |
+| Memory (RAM) | 8 GB | 16 GB |
+| Free disk space | 10 GB | 15 GB |
+| Other | a microphone, an internet connection for the install, and Chrome, Edge, Chromium or Brave | headphones |
+
+**On a Mac,** Apple Silicon (M1, M2, M3 or newer) runs the model well, because the
+processor and graphics share the computer's memory. To check which you have, open the
+Apple menu and choose **About This Mac**: it says **Chip: Apple M…** or **Processor:
+Intel…**. Intel Macs work, but each reply can take 10 to 30 seconds.
+
+**On Linux,** an NVIDIA graphics card works best. Make sure its driver is installed
+(`nvidia-smi` should show your card). AMD cards work through Vulkan. Without a
+graphics card, it runs on the processor, slowly.
+
+**You don't need an administrator password,** with one exception: on Linux, LM Studio
+needs a system library called libatomic. Most systems have it already. If yours
+doesn't, the installer tells you and asks before installing it, which needs your
+password.
+
+### Install
+
+1. Open **Terminal**. On a Mac, press `Cmd` + `Space`, type `Terminal` and press
+   `Return`. On Linux, it's in your apps menu, or press `Ctrl` + `Alt` + `T` on most
+   systems.
+2. Copy this line, paste it into Terminal, and press `Return`:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.sh | bash
+   ```
+
+3. The installer checks your computer and shows you its plan. Press `Return` to go
+   ahead.
+4. Wait while it downloads everything; the AI model is about 6 GB.
+5. When it says **Kindred is installed**, press `Return` to start it.
+
+Kindred is installed in `~/Library/Application Support/Kindred` on a Mac, or
+`~/.local/share/kindred` on Linux.
+
+To see the plan without changing anything, add `-s -- --dry-run` after `bash`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.sh | bash -s -- --dry-run
+```
+
+> As on Windows, you can [read install.sh](install.sh) before running it. To avoid
+> running it straight from the internet, download the ZIP from the
+> [project page](https://github.com/MrSharpBones/kindred), extract it, and in Terminal
+> run `bash install.sh` inside the extracted folder. On a Mac, use Terminal for this
+> rather than double-clicking: macOS blocks scripts downloaded in a ZIP from opening
+> by double-click.
+
+**Options**, added after `bash -s --` (one-liner) or `bash install.sh` (download):
+
+| Option | What it does |
+| --- | --- |
+| `--dry-run` | Checks your computer and shows the plan, without changing anything |
+| `--yes` | Doesn't ask before going ahead |
+| `--skip-models` | Doesn't download the AI and speech models now |
+| `--skip-lmstudio` | Doesn't install or set up LM Studio, for example if you run it on another computer |
+| `--no-shortcuts` | Doesn't add Kindred to Applications or the apps menu |
+| `--no-launch` | Doesn't offer to start Kindred at the end |
+
+### What the installer does
+
+1. **Checks your computer:** system, memory, graphics and disk space.
+2. **[uv](https://docs.astral.sh/uv/)**, a small, free tool that downloads a private
+   copy of Python 3.12 for Kindred. It doesn't change the Python your system uses, or
+   your shell settings. It goes in `~/.local/bin`.
+3. **A private Python environment** in Kindred's `.venv` folder, with Kindred's
+   packages.
+4. **LM Studio.** If you already have the LM Studio app, Kindred uses it. Otherwise,
+   the installer installs **llmster**, LM Studio's official background service: the
+   same engine, without the window. It goes in `~/.lmstudio`.
+5. **The AI model,** Gemma 4 E4B, about 6 GB. On an Apple Silicon Mac, LM Studio picks
+   the version built for Macs.
+6. **The speech-recognition model,** Whisper "small", about 0.5 GB.
+7. **A shortcut.** On a Mac, a **Kindred** app in the Applications folder in your home
+   folder, which also shows in Launchpad and Spotlight. On Linux, an entry in your apps
+   menu.
+
+### Starting Kindred
+
+Open **Kindred** from Applications, Launchpad or Spotlight (Mac) or your apps menu
+(Linux). Or, in Terminal, run `start-kindred.sh` in Kindred's folder.
+
+A Terminal window opens. That's Kindred's engine: **leave it open while you talk;
+closing it closes Kindred.** The app opens in its own Chrome, Edge, Chromium or Brave
+window. Without one of those, it opens in your usual browser; Kindred is tested in
+Chrome and Edge. The rest is the same as on
+Windows: see [Starting Kindred](#starting-kindred).
+
+### Updating
+
+Run the install line again. It downloads the latest Kindred over your old one, and
+keeps your conversations, memories and settings. If you installed from a ZIP or with
+git, update the folder (copy your `memories` and `sessions` across, or `git pull`) and
+run `bash install.sh` in it.
+
+### Uninstalling
+
+In Terminal, run Kindred's uninstaller:
+
+```bash
+bash ~/Library/Application\ Support/Kindred/uninstall.sh     # Mac
+bash ~/.local/share/kindred/uninstall.sh                     # Linux
+```
+
+It removes Kindred's shortcut and Python environment. It asks before deleting your
+conversations and memories, the speech model and Kindred's folder. It leaves LM
+Studio, the AI model and uv alone, and at the end it explains how to remove those.
+
+### Troubleshooting
+
+**"LM Studio needs the system library libatomic."** Let the installer install it, or
+run the command it shows you, then run the installer again.
+
+**"LM Studio's 'lms' tool isn't set up yet."** If you have the LM Studio app, open it
+once and finish its welcome screens, then run the installer again.
+
+**Replies are very slow.** On Linux, check that your graphics driver works
+(`nvidia-smi` for NVIDIA). On an Intel Mac or without a graphics card, slow replies
+are expected. You can also try a smaller context: set `context_length` to `8192` in
+`config.json` (see [Configuration](README.md#configuration)).
+
+**It doesn't hear me.** On a Mac, open **System Settings > Privacy & Security >
+Microphone** and make sure your browser is allowed. Then check the browser's own
+microphone permission for the page.
+
+**Something else.** Run the installer with `--dry-run` and look at what it reports.
+Kindred's diagnostics are in its `logs` folder. If you're stuck,
+[open an issue](https://github.com/MrSharpBones/kindred/issues).
+
 ## Installing by hand
 
-On a Mac or Linux, or if you'd rather do it yourself:
+If you'd rather do it yourself, on any system:
 
 1. Install [LM Studio](https://lmstudio.ai). Download the model `google/gemma-4-e4b`
    (in LM Studio's **Discover** tab, or `lms get google/gemma-4-e4b`). Make sure the
@@ -234,7 +378,9 @@ On a Mac or Linux, or if you'd rather do it yourself:
    .venv/bin/python server.py                     # Windows: .venv\Scripts\python server.py
    ```
 
-   It starts LM Studio's server, loads the model and opens the app. On a Mac or Linux,
-   it opens in your default browser. If nothing opens, go to http://127.0.0.1:8765.
+   It starts LM Studio's server, loads the model and opens the app. If nothing opens,
+   go to http://127.0.0.1:8765.
 
-Kindred is mostly tested on Windows. Reports and fixes for other systems are welcome.
+Kindred is developed on Windows. The Mac and Linux installer is tested automatically
+on clean macOS and Ubuntu machines, without the AI model. Reports from real Macs and
+Linux PCs, and fixes, are welcome.

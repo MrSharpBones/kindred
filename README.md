@@ -75,20 +75,27 @@ irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1 | ie
 Or download the ZIP from the green **Code** button, extract it, and double-click
 **Install Kindred.bat**.
 
+**On a Mac or Linux,** open Terminal, paste this line and press `Return`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.sh | bash
+```
+
 The installer checks your computer, then sets up everything Kindred needs: Python,
 [LM Studio](https://lmstudio.ai), the AI model (about 6 GB) and speech recognition. It
 then adds a **Kindred** icon to your desktop. It doesn't need administrator rights, and
 it's safe to run again.
 
 **[INSTALL.md](INSTALL.md) has the full guide:** what your computer needs, each step
-explained, updating, uninstalling, troubleshooting, and installing by hand on a Mac or
-Linux.
+explained, updating, uninstalling and troubleshooting, for Windows, Mac and Linux.
 
 **In short, you need:**
 
-- Windows 10 or 11 (Mac and Linux by hand), 8 GB of memory, and 10 GB of free space
-- Ideally, a graphics card with 6 GB of video memory. It's developed on an 8 GB RTX
-  4060 laptop GPU. Without one, it works, but replies are slow.
+- Windows 10 or 11, macOS 11 or newer, or a 64-bit Linux; 8 GB of memory; and 10 GB
+  of free space
+- Ideally, a graphics card with 6 GB of video memory, or an Apple Silicon Mac. It's
+  developed on an 8 GB RTX 4060 laptop GPU. Without one, it works, but replies are
+  slow.
 - A microphone, and preferably headphones
 
 ## Configuration
@@ -164,6 +171,8 @@ Your data stays in the project folder and is excluded from git:
 | `install.ps1`, `Install Kindred.bat` | The Windows installer (see [INSTALL.md](INSTALL.md)) |
 | `uninstall.ps1`, `Uninstall Kindred.bat` | The Windows uninstaller |
 | `Start Kindred.bat` | The Windows launcher the shortcuts point to |
+| `install.sh`, `uninstall.sh`, `start-kindred.sh` | The same three for macOS and Linux |
+| `.github/` | An automatic test that installs Kindred on clean Mac and Ubuntu machines |
 | `old/` | The original Gradio prototype, kept for reference |
 
 ## Licence
