@@ -10,6 +10,10 @@ pressure. It's also for anyone who'd simply like someone to talk to.
 Everything runs on your own computer. The only parts that go online are the voices
 and a small library that loads in the page (see [Privacy](#privacy)).
 
+![A conversation in Spanish with Elena. Her replies and the learner's messages are on the left; on the right, the corrections panel shows each sentence corrected, with a short explanation in English.](docs/images/conversation.png)
+
+**[Install it](#install)** · [What to expect](#what-to-expect) · [Known limitations](#known-limitations) · [Full install guide](INSTALL.md)
+
 ## What it does
 
 - **Three languages, fifteen people.** Each person has their own life, opinions,
@@ -55,6 +59,40 @@ and a small library that loads in the page (see [Privacy](#privacy)).
   and what to work on.
 - **Self-healing.** If LM Studio drops the model, the app reloads it and carries on.
 
+## What to expect
+
+The pictures below are from a test conversation, with a made-up learner called Alex.
+
+**1. Choose who to talk to.** Tell Kindred your name and your own language, then test
+your microphone: it tells you in plain words if it can't hear you, and why. Then pick
+the language you want to practise, a person, your level and a topic.
+
+![The start screen: name and language at the top, a microphone test saying "I can hear you clearly", then the seven Spanish-speaking people to choose from, with a Start button.](docs/images/start-screen.png)
+
+**2. Just talk.** Press **Start** and say hello. When you pause, they answer out loud,
+in their own accent. You don't need to press anything while you talk. Each thing you
+say gets a small mark: **✓** correct, **~** could sound more natural, **!** a mistake.
+The corrections panel on the right shows the fix and explains it in your language,
+like in the picture at the top. You can also type instead of talking.
+
+**3. Tap any word you don't know.** Click a word or a sentence they said to see what it
+means. Each reply also has buttons to hear it again, more slowly, or translated.
+
+![Clicking the slang word "chido" in Elena's reply shows a small box: "cool, neat, or awesome".](docs/images/tap-to-translate.png)
+
+**4. Finish and review.** When you're done, press **Finish & review** for a summary:
+what you did well, your most frequent mistakes with their fixes, new vocabulary and
+what to work on next time.
+
+![The session review: a summary, what you did well, frequent mistakes with corrections, and vocabulary.](docs/images/session-review.png)
+
+**5. Next time, they remember you.** After each conversation, the person updates what
+they know about you, what they've told you and what to ask you about next time. Their
+notes are written in the language you're practising. You can read them from the start
+screen, and **Forget everything** at the bottom of that window clears them.
+
+![What Elena remembers about Alex: the name Alex, that Alex is from Toronto, likes mangoes and is travelling to Mexico in December, what Elena has shared, and a summary of their talk.](docs/images/memory.png)
+
 ## A note on honesty
 
 The characters stay in character and talk like real people. If you sincerely ask
@@ -63,6 +101,30 @@ whether you're talking to an AI, they will tell you the truth.
 This app can be good company. It isn't a substitute for people, or for professional
 support. If you're going through a hard time, please reach out to someone you trust
 or a local helpline.
+
+## Known limitations
+
+Kindred runs a small AI model on your own computer. That keeps your conversations
+private, but it has limits worth knowing about:
+
+- **It's a practice partner, not a teacher.** Corrections and explanations are usually
+  right, but not always. Sometimes an explanation names the wrong grammar term, flags
+  something that was fine, or misses a mistake. If something looks off, check it in a
+  dictionary or grammar guide.
+- **The people can slip.** In long conversations they sometimes repeat themselves,
+  contradict an earlier detail, or forget something they knew.
+- **Speech recognition can mishear you,** especially with background noise, a quiet
+  microphone or a strong accent. What it heard appears as your message, so you can see
+  when it got it wrong.
+- **It's slow without a graphics card.** With a graphics card with 6 GB of video memory,
+  or an Apple Silicon Mac, replies start in a second or two. On the processor alone,
+  each reply can take 10 to 30 seconds.
+- **It needs the internet for the voices** (Microsoft's online voices) and to load voice
+  detection in the page. The model and speech recognition work offline.
+- **Three languages to practise:** Spanish, English and French. Feedback comes in 16
+  languages.
+- **It's mostly tested on Windows.** The Mac and Linux installer is tested automatically
+  on clean machines, but has had less real use.
 
 ## Install
 

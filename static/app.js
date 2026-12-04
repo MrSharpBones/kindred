@@ -240,11 +240,74 @@ requestAnimationFrame(meterLoop);
 async function listMics() {
   try {
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
-    const sel = $('#mic');
-    sel.innerHTML = `<option value="">${esc(t('micDefault'))}</option>`
-      + devs.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || t('micN', { n: i + 1 }))}</option>`).join('');
-    sel.value = devs.some(d => d.deviceId === S.settings.micId) ? S.settings.micId : '';
+    for (const sel of [$('#mic'), $('#micPick')]) {  // the bar's picker and the start screen's
+      sel.innerHTML = `<option value="">${esc(t('micDefault'))}</option>`
+        + devs.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || t('micN', { n: i + 1 }))}</option>`).join('');
+      sel.value = devs.some(d => d.deviceId === S.settings.micId) ? S.settings.micId : '';
+    }
   } catch (e) { log('enumerate-failed', { msg: e.message }); }
+}
+
+// ── Microphone test (start screen) ───────────────────────────────────────────
+// Opens the microphone for a few seconds and says in plain words whether it hears you,
+// and if not, what's most likely wrong.
+const MT = { stream: null, src: null, an: null, buf: null, raf: 0, state: 'idle', voiced: 0, peak: 0, t0: 0 };
+
+function renderMicTest() {
+  const btn = MT.state === 'listening' ? 'micTestStop' : MT.state === 'idle' ? 'micTest' : 'micTestAgain';
+  $('#btnMicTest').textContent = t(btn);
+  $('#micTestMsg').textContent = t('micTest_' + MT.state);
+  $('#micTest').className = 'mictest ' + MT.state;
+}
+
+function stopMicTest(state) {
+  cancelAnimationFrame(MT.raf);
+  MT.src?.disconnect(); MT.src = null;
+  MT.stream?.getTracks().forEach(tr => tr.stop()); MT.stream = null;
+  $('#micTest .mt-meter i').style.width = '0';
+  if (state) MT.state = state;
+  renderMicTest();
+}
+
+async function micTest() {
+  if (MT.state === 'listening') { stopMicTest(MT.voiced > 8 ? 'heard' : 'idle'); return; }
+  // created inside the click, like the conversation's, so autoplay rules don't suspend it
+  S.ctx ??= new AudioContext();
+  S.ctx.resume().catch(() => {});
+  const base = { channelCount: 1, echoCancellation: true, autoGainControl: true, noiseSuppression: true };
+  try {
+    MT.stream = await navigator.mediaDevices.getUserMedia({
+      audio: S.settings.micId ? { ...base, deviceId: { exact: S.settings.micId } } : base,
+    });
+  } catch (e) {
+    log('mictest-failed', { error: e.name, msg: e.message });
+    const blocked = e.name === 'NotAllowedError' || e.name === 'SecurityError';
+    stopMicTest(blocked ? (/system/i.test(e.message) ? 'blockedSystem' : 'blocked')
+      : e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'none'
+      : e.name === 'NotReadableError' ? 'busy' : 'failed');
+    return;
+  }
+  listMics();  // the microphones' names only show once permission is given
+  if (!MT.an) { MT.an = S.ctx.createAnalyser(); MT.an.fftSize = 1024; MT.buf = new Float32Array(1024); }
+  MT.src = S.ctx.createMediaStreamSource(MT.stream);
+  MT.src.connect(MT.an);
+  Object.assign(MT, { state: 'listening', voiced: 0, peak: 0, t0: performance.now() });
+  renderMicTest();
+  const finish = state => { log('mictest-result', { state, peak: MT.peak, voiced: MT.voiced }); stopMicTest(state); };
+  const tick = () => {
+    MT.an.getFloatTimeDomainData(MT.buf);
+    let sum = 0, pk = 0;
+    for (const v of MT.buf) { sum += v * v; pk = Math.max(pk, Math.abs(v)); }
+    const rms = Math.sqrt(sum / MT.buf.length);
+    MT.peak = Math.max(MT.peak, pk);
+    if (rms > 0.02) MT.voiced++;  // a frame at speaking level
+    $('#micTest .mt-meter i').style.width = Math.min(100, Math.sqrt(rms) * 220).toFixed(0) + '%';
+    const elapsed = performance.now() - MT.t0;
+    if (MT.voiced > 20 && elapsed > 2500) return finish('heard');  // about a third of a second of speech
+    if (elapsed > 8000) return finish(MT.peak < 0.001 ? 'silent' : MT.voiced > 8 ? 'heard' : 'quiet');
+    MT.raf = requestAnimationFrame(tick);
+  };
+  MT.raf = requestAnimationFrame(tick);
 }
 
 async function initVad() {
@@ -724,6 +787,7 @@ async function startConversation() {
   // create the audio context inside the click, so autoplay rules never leave it suspended
   S.ctx ??= new AudioContext();
   S.ctx.resume().catch(() => {});
+  if (MT.state === 'listening') stopMicTest('idle');
   $('#setup').classList.add('hidden');
   hidePop();
   S.session = { id: newSessionId(), started: new Date().toISOString() };
@@ -1014,6 +1078,7 @@ function applyUi() {
   renderVoices();
   renderPersonMem();
   setHeader();
+  renderMicTest();
   if (!S.started) $('#topicLabel').textContent = t('convIn', { lang: t('langName.' + lang) });
   if (S.lastStatus) showStatus(S.lastStatus);
   refresh();
@@ -1112,8 +1177,16 @@ $('#langs').onclick = e => { const b = e.target.closest('[data-lang]'); if (b) p
 $('#mic').onchange = async e => {
   S.settings.micId = e.target.value;
   saveSettings();
+  $('#micPick').value = e.target.value;
   if (S.vad && S.micOn) { await setMic(false); await setMic(true); }  // reopen on the new device
 };
+$('#micPick').onchange = e => {
+  S.settings.micId = e.target.value;
+  saveSettings();
+  $('#mic').value = e.target.value;
+  if (MT.state === 'listening') { stopMicTest('idle'); micTest(); }  // test the new one
+};
+$('#btnMicTest').onclick = micTest;
 navigator.mediaDevices?.addEventListener?.('devicechange', listMics);
 $('#onlyIssues').onchange = e => $('#corrections').classList.toggle('only-issues', e.target.checked);
 

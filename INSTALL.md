@@ -203,7 +203,8 @@ download **google/gemma-4-e4b**.
 - On a graphics card with less than 6 GB, try a smaller context: create `config.json`
   (see [Configuration](README.md#configuration)) and set `context_length` to `8192`.
 
-**It doesn't hear me.**
+**It doesn't hear me.** Press **Test my microphone** on the start screen: it tells you
+what's wrong in plain words. If that doesn't solve it:
 
 - Check that your browser has microphone permission: click the icon to the left of
   the address bar.
@@ -356,7 +357,7 @@ once and finish its welcome screens, then run the installer again.
 are expected. You can also try a smaller context: set `context_length` to `8192` in
 `config.json` (see [Configuration](README.md#configuration)).
 
-**It doesn't hear me.** On a Mac, open **System Settings > Privacy & Security >
+**It doesn't hear me.** Press **Test my microphone** on the start screen first. On a Mac, open **System Settings > Privacy & Security >
 Microphone** and make sure your browser is allowed. Then check the browser's own
 microphone permission for the page.
 

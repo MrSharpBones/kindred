@@ -285,3 +285,25 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 20px; }
 .chip-group { width: 100%; font-size: 12px; color: var(--muted); margin: 6px 0 0; }
 .mem-list li { margin: 3px 0; }
 .danger { background: #fff; color: #b0392b; border: 1px solid #e3b9b2; border-radius: 999px; padding: 8px 18px; }
+
+/* Microphone test on the start screen */
+.mictest {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 6px;
+  padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff;
+  font-size: 13px; color: var(--muted);
+}
+.mictest .secondary { padding: 6px 14px; font-size: 13px; }
+.mictest label { display: flex; align-items: center; gap: 8px; }
+.mictest select { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 13px; background: #fff; max-width: 220px; }
+.mt-meter { width: 110px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.mt-meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .06s linear; }
+.mt-msg { flex: 1 1 260px; }
+.mictest.listening .mt-msg { color: var(--ink); }
+.mictest.heard { border-color: var(--ok); background: var(--ok-soft); }
+.mictest.heard .mt-msg { color: var(--ok); font-weight: 600; }
+.mictest.quiet, .mictest.silent { border-color: var(--warn); background: var(--warn-soft); }
+.mictest.blocked, .mictest.blockedSystem, .mictest.none, .mictest.busy, .mictest.failed {
+  border-color: var(--err); background: var(--err-soft);
+}
+.mictest.quiet .mt-msg, .mictest.silent .mt-msg, .mictest.blocked .mt-msg, .mictest.blockedSystem .mt-msg,
+.mictest.none .mt-msg, .mictest.busy .mt-msg, .mictest.failed .mt-msg { color: var(--ink); }
