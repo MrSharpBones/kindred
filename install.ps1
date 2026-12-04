@@ -5,6 +5,8 @@
     1. Double-click "Install Kindred.bat" in a downloaded copy of Kindred.
     2. Paste this into PowerShell, which downloads Kindred to %LOCALAPPDATA%\Kindred:
          irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1 | iex
+       To pass options this way, use:
+         & ([scriptblock]::Create((irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1))) -DryRun
 
   What it does (each step is skipped if it's already done, so it's safe to run again):
     - checks your computer (Windows, memory, graphics card, disk space)
@@ -15,13 +17,16 @@
 
   It doesn't need administrator rights. Everything is installed for your user only.
 
-  Options (only when run as a file, e.g. from "Install Kindred.bat"):
+  Options:
     -Yes            don't ask before starting
     -NoShortcuts    don't create desktop or Start-menu shortcuts
     -SkipModels     don't download the AI or speech models now
     -Headless       install LM Studio's background service (llmster) instead of the desktop app
     -DryRun         only check and report what would be done; change nothing
     -NoLaunch       don't offer to start Kindred at the end
+
+  Environment: KINDRED_HOME (where the one-liner installs), KINDRED_SOURCE_URL (the .zip to
+  download Kindred from).
 #>
 param(
     [switch]$Yes,
@@ -29,7 +34,8 @@ param(
     [switch]$SkipModels,
     [switch]$Headless,
     [switch]$DryRun,
-    [switch]$NoLaunch
+    [switch]$NoLaunch,
+    [Parameter(ValueFromRemainingArguments = $true)] [string[]]$Unknown
 )
 
 # Everything runs inside this script block so that, when piped into "iex", nothing leaks into
@@ -38,8 +44,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far faster without the progress bar
 
-$RepoZip   = 'https://github.com/MrSharpBones/kindred/archive/refs/heads/main.zip'
-$WebHome   = Join-Path $env:LOCALAPPDATA 'Kindred'
+$RepoZip   = if ($env:KINDRED_SOURCE_URL) { $env:KINDRED_SOURCE_URL } else { 'https://github.com/MrSharpBones/kindred/archive/refs/heads/main.zip' }
+$WebHome   = if ($env:KINDRED_HOME) { $env:KINDRED_HOME } else { Join-Path $env:LOCALAPPDATA 'Kindred' }
 $MinPy     = [version]'3.11'
 $MaxPy     = [version]'3.14'                # exclusive: the speech packages don't support 3.14 yet
 $NeedGB    = 10                             # model ~6.3 GB + packages ~1.5 GB + speech ~0.5 GB + room
@@ -205,6 +211,7 @@ function New-Shortcut($lnk, $target, $workdir, $icon) {
 # ===========================================================================================
 
 try {
+    if ($Unknown) { Fail "Unknown option: $($Unknown -join ' '). See the top of install.ps1 for the options." }
     Write-Host ''
     Write-Host '  Kindred installer' -ForegroundColor White
     Write-Host '  Practise a language by talking to people who remember you.' -ForegroundColor DarkGray
@@ -403,6 +410,7 @@ try {
     Info 'the model loads. Use headphones if you can, so it doesn''t hear itself.'
     Write-Host ''
     if (-not $NoLaunch -and (Ask 'Start Kindred now?')) { Start-Process -FilePath $launcher -WorkingDirectory $App }
+    $global:LASTEXITCODE = 0
 }
 catch {
     Write-Host ''
@@ -412,5 +420,8 @@ catch {
     Write-Host 'You can run the installer again at any time; it picks up where it stopped.' -ForegroundColor Gray
     Write-Host 'If you get stuck, open an issue at https://github.com/MrSharpBones/kindred/issues' -ForegroundColor Gray
     $global:LASTEXITCODE = 1
+    # Run as a file (e.g. from "Install Kindred.bat"), report the failure in the exit code.
+    # Never exit when pasted into someone's PowerShell: that would close their window.
+    if ($PSCommandPath) { exit 1 }
 }
 }

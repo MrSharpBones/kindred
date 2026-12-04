@@ -1,12 +1,12 @@
-# Installs Kindred on clean macOS (Apple Silicon) and Ubuntu machines, starts it, and
-# uninstalls it. The AI model isn't downloaded (6 GB, and these machines have no graphics
+# Installs Kindred on clean Windows, macOS (Apple Silicon) and Ubuntu machines, starts it,
+# and uninstalls it. The AI model isn't downloaded (6 GB, and these machines have no graphics
 # card); everything else is tested for real, including LM Studio's background service.
 name: Install test
 
 on:
   push:
-    paths: ['install.sh', 'uninstall.sh', 'start-kindred.sh', 'requirements.txt', 'server.py',
-            '.github/**']
+    paths: ['install.sh', 'uninstall.sh', 'start-kindred.sh', 'install.ps1', 'uninstall.ps1',
+            '*.bat', 'requirements.txt', 'server.py', '.github/**']
   pull_request:
   workflow_dispatch:
 
@@ -71,3 +71,69 @@ jobs:
           test ! -e "$APP/.venv"
           test ! -e "$HOME/Applications/Kindred.app"
           test ! -e "$HOME/.local/share/applications/kindred.desktop"
+
+  windows:
+    # LM Studio is installed as its background service (-Headless): the desktop app needs a
+    # first launch on a real desktop to set up its command-line tool.
+    name: windows-latest (${{ matrix.mode }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [from-folder, one-liner]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install (double-click route, through Install Kindred.bat)
+        if: matrix.mode == 'from-folder'
+        shell: cmd
+        run: |
+          call "Install Kindred.bat" -Yes -Headless -SkipModels -NoLaunch < nul
+          if errorlevel 1 exit /b 1
+          echo APP=%GITHUB_WORKSPACE%>> "%GITHUB_ENV%"
+
+      - name: Install (one-liner in Windows PowerShell, downloading this commit)
+        if: matrix.mode == 'one-liner'
+        shell: powershell
+        working-directory: ${{ runner.temp }}
+        env:
+          KINDRED_SOURCE_URL: https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip
+        run: |
+          $script = Get-Content "$env:GITHUB_WORKSPACE\install.ps1" -Raw
+          & ([scriptblock]::Create($script)) -Yes -Headless -SkipModels -NoLaunch
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $app = Join-Path $env:LOCALAPPDATA 'Kindred'
+          if (-not (Test-Path "$app\server.py")) { throw 'Kindred was not downloaded' }
+          "APP=$app" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Check the shortcuts and LM Studio
+        shell: powershell
+        run: |
+          $sh = New-Object -ComObject WScript.Shell
+          foreach ($lnk in "$([Environment]::GetFolderPath('Desktop'))\Kindred.lnk",
+                           "$([Environment]::GetFolderPath('Programs'))\Kindred\Kindred.lnk") {
+            $t = $sh.CreateShortcut($lnk).TargetPath
+            Write-Host "$lnk -> $t"
+            if ($t -ne (Join-Path $env:APP 'Start Kindred.bat')) { throw "Wrong shortcut: $lnk" }
+          }
+          if (-not (Test-Path "$env:USERPROFILE\.lmstudio\bin\lms.exe")) { throw 'lms.exe is missing' }
+
+      - name: Start Kindred and check it answers
+        shell: powershell
+        run: '& "$env:GITHUB_WORKSPACE\.github\ci\smoke-test.ps1" -App $env:APP'
+
+      - name: Run the installer again (should be quick and change nothing)
+        shell: powershell
+        run: |
+          $t = Measure-Command { powershell -NoProfile -ExecutionPolicy Bypass -File "$env:APP\install.ps1" -Yes -Headless -SkipModels -NoLaunch | Out-Host }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "Second run took $([int]$t.TotalSeconds) seconds"
+
+      - name: Uninstall
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:APP\uninstall.ps1" -Yes
+          if (Test-Path "$env:APP\.venv") { throw '.venv was not removed' }
+          if (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Kindred.lnk") { throw 'Desktop shortcut was not removed' }
+          if (Test-Path "$([Environment]::GetFolderPath('Programs'))\Kindred") { throw 'Start menu entry was not removed' }

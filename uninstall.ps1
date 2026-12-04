@@ -98,4 +98,6 @@ Write-Host ''
 Info 'Left in place, in case other programs use them:'
 Info '  - The AI model: in LM Studio, open My Models and delete google/gemma-4-e4b (about 6 GB).'
 Info '  - LM Studio and Python: Windows Settings > Apps > Installed apps.'
+Info '    If you installed LM Studio''s background service (-Headless), run'
+Info '    "%USERPROFILE%\.lmstudio\bin\lms.exe daemon down" and delete the .lmstudio folder.'
 }

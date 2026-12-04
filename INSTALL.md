@@ -110,7 +110,14 @@ Installing Python and LM Studio with winget means accepting their licence terms,
 the installer tells you before you go ahead.
 
 **Options for Install Kindred.bat.** You can add these when running it from a command
-prompt, for example `"Install Kindred.bat" -DryRun`:
+prompt, for example `"Install Kindred.bat" -DryRun`. With the PowerShell line, use this
+form instead:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1))) -DryRun
+```
+
+The options are:
 
 | Option | What it does |
 | --- | --- |
