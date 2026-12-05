@@ -1,0 +1,97 @@
+# Builds the Android app (android/) on GitHub's machines, so no Android Studio is needed.
+#
+#   Any change under android/: a test build, kindred-debug.apk, to download from the run's
+#   "Artifacts" and install on a phone.
+#
+#   A tag like android-v0.1.0 (matching android/VERSION): a signed kindred-android-0.1.0.apk,
+#   published as a GitHub release. Signing needs these repository secrets:
+#     ANDROID_KEYSTORE_BASE64    the release keystore, base64-encoded
+#     ANDROID_KEYSTORE_PASSWORD
+#     ANDROID_KEY_ALIAS
+#     ANDROID_KEY_PASSWORD
+name: Android app
+
+on:
+  push:
+    branches: ['**']
+    paths: ['android/**', '.github/workflows/android.yml']
+    tags: ['android-v*']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      # Test builds are signed with a debug key. Keeping the same one between runs lets a
+      # newer test build install over an older one, without uninstalling first.
+      - name: Reuse the debug key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore
+
+      - name: Build the test app
+        if: github.ref_type != 'tag'
+        run: gradle --no-daemon assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: kindred-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Check the version
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "android-v$version" ]; then
+            echo "::error::The tag is ${GITHUB_REF_NAME} but android/VERSION says $version."; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the signed app
+        if: github.ref_type == 'tag'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KINDRED_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KINDRED_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KINDRED_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::The ANDROID_KEYSTORE_BASE64 secret isn't set."; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          KINDRED_KEYSTORE="$RUNNER_TEMP/release.keystore" gradle --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/release.keystore"
+          cp app/build/outputs/apk/release/app-release.apk "kindred-android-$VERSION.apk"
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "kindred-android-$VERSION.apk" \
+            --title "Kindred for Android $VERSION" \
+            --notes "The Kindred companion app for Android phones. It needs an up-to-date Kindred on your computer, with the phone companion turned on: install the APK on the phone, open it, and scan the code from **Use on your phone**." \
+            --latest=false
+    permissions:
+      contents: write   # to create the release on a tag

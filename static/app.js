@@ -175,7 +175,7 @@ window.addEventListener('error', e => log('error', { msg: e.message, src: e.file
 window.addEventListener('unhandledrejection', e => log('rejection', { msg: String(e.reason?.message || e.reason) }));
 
 // Microphone stream (with device choice) and a level meter on it.
-const M = { analyser: null, src: null, buf: null, peak: 0, since: 0, warned: false };
+const M = { analyser: null, src: null, buf: null, peak: 0, since: 0, warned: false, heard: false };
 
 async function getMicStream() {
   const base = { channelCount: 1, echoCancellation: true, autoGainControl: true, noiseSuppression: true };
@@ -210,7 +210,7 @@ function attachMeter(stream) {
   if (!M.analyser) { M.analyser = S.ctx.createAnalyser(); M.analyser.fftSize = 1024; M.buf = new Float32Array(1024); }
   M.src = S.ctx.createMediaStreamSource(stream);
   M.src.connect(M.analyser);
-  M.peak = 0; M.since = performance.now(); M.warned = false;
+  M.peak = 0; M.since = performance.now(); M.warned = false; M.heard = false;
   $('#meter').classList.remove('dead');
   document.body.classList.add('mic-live');
 }
@@ -223,14 +223,18 @@ function meterLoop() {
     const rms = Math.sqrt(sum / M.buf.length);
     $('#meter i').style.width = Math.min(100, Math.sqrt(rms) * 220).toFixed(0) + '%';
     M.peak = Math.max(M.peak, pk);
-    // Several seconds of pure digital silence: muted or blocked microphone.
-    if (!M.warned && performance.now() - M.since > 5000) {
-      M.warned = true;
-      if (M.peak < 0.001) {
+    // A muted or blocked microphone sends pure digital silence, so 5 s of it is enough
+    // to warn. Phones' noise suppression makes a quiet room almost as silent, though,
+    // so a merely very quiet signal only counts after 15 s with no speech heard at all.
+    const open = performance.now() - M.since;
+    if (!M.warned && open > 5000) {
+      const silent = M.peak < 1e-5 || (open > 15000 && M.peak < 0.001 && !M.heard);
+      if (silent) {
         $('#meter').classList.add('dead');
-        log('mic-silent', { label: M.src.mediaStream.getAudioTracks()[0]?.label, peak: M.peak });
-        toast(t('micSilent'), 9000);
+        log('mic-silent', { label: M.src.mediaStream.getAudioTracks()[0]?.label, peak: M.peak, after: Math.round(open) });
+        toast(t(S.opts?.on_phone ? 'micSilentPhone' : 'micSilent'), 9000);
       }
+      if (silent || open > 15000 || M.heard) M.warned = true;
     }
   }
   requestAnimationFrame(meterLoop);
@@ -334,6 +338,7 @@ async function initVad() {
 }
 
 function onSpeechStart() {
+  M.heard = true;  // the microphone works (see meterLoop)
   if (!S.started) return;
   if (elenaTalking() && !S.settings.bargeIn) { S.ignoreSpeech = true; return; }
   S.ignoreSpeech = false;

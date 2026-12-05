@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Kindred</string>
+    <string name="finding_title">Looking for Kindred</string>
+    <string name="finding_message">Looking for your computer on this Wi-Fi…</string>
+    <string name="pair_title">Connect to your computer</string>
+    <string name="pair_message">On your computer, open Kindred, choose “Use on your phone”, and turn “Phone companion” on. Then scan the code it shows.</string>
+    <string name="pair_scan">Scan the code</string>
+    <string name="pair_old_code">This code is from an older Kindred. Update Kindred on your computer, then scan again.</string>
+    <string name="pair_not_kindred">That isn’t a Kindred code. Scan the code in Kindred’s “Use on your phone” panel.</string>
+    <string name="pair_unpaired">This phone was disconnected from your computer. Scan the code again to reconnect.</string>
+    <string name="scanner_missing">The code scanner isn’t available yet. Make sure Google Play services is up to date, then try again.</string>
+    <string name="cant_title">Can’t find your computer</string>
+    <string name="cant_message">Check that:\n• Kindred is running on your computer\n• in “Use on your phone”, “Phone companion” is on\n• this phone is on the same Wi-Fi as the computer (not a guest network or mobile data)\n• Windows let Kindred through its firewall on private networks</string>
+    <string name="try_again">Try again</string>
+    <string name="scan_again">Scan the code again</string>
+    <string name="enter_address">Enter the address</string>
+    <string name="forget">Forget this computer</string>
+    <string name="forget_ask">Forget this computer? To use it again, you’ll scan its code.</string>
+    <string name="address_title">Kindred’s address</string>
+    <string name="address_message">It’s under the code in “Use on your phone” on your computer.</string>
+    <string name="mic_denied">Kindred needs the microphone to hear you. You can allow it in the phone’s settings, under Apps → Kindred → Permissions.</string>
+</resources>

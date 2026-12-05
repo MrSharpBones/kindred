@@ -404,8 +404,9 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 PHONE_PORT = int(CFG.get("phone_port") or 8766)
 PHONE_HOST = "0.0.0.0"  # every network this computer is on, so a phone can reach it
-# Unpaired phones may load these: the page's own code and icon, nothing personal.
-PHONE_OPEN_PATHS = ("/static/", "/icon.png")
+# Unpaired phones may load these: the page's own code and icon, and the app's check
+# that it reached Kindred; nothing personal.
+PHONE_OPEN_PATHS = ("/static/", "/icon.png", "/api/companion/hello")
 
 
 def from_phone(request: Request) -> bool:
@@ -445,7 +446,16 @@ class _PhoneServer(uvicorn.Server):
         return contextlib.nullcontext()  # Ctrl+C is handled by the main server
 
 
-phone = {"server": None, "task": None, "error": ""}
+phone = {"server": None, "task": None, "error": "", "watch": None}
+announcer = companion.Announcer()
+
+
+async def watch_address():
+    """Keeps the network announcement on this computer's current address."""
+    while True:
+        await asyncio.sleep(30)
+        with contextlib.suppress(Exception):
+            await announcer.start(companion.lan_ip(), PHONE_PORT)
 
 
 async def start_phone():
@@ -472,11 +482,16 @@ async def start_phone():
     phone["task"] = asyncio.create_task(server.serve(sockets=[sock]))
     ip = companion.lan_ip()
     print(f"  Phone companion on: https://{ip or '<this computer>'}:{PHONE_PORT}")
+    await announcer.start(ip, PHONE_PORT)
+    phone["watch"] = asyncio.create_task(watch_address())
 
 
 async def stop_phone():
-    server, task = phone["server"], phone["task"]
-    phone.update(server=None, task=None)
+    server, task, watch = phone["server"], phone["task"], phone["watch"]
+    phone.update(server=None, task=None, watch=None)
+    if watch:
+        watch.cancel()
+    await announcer.stop()
     if server:
         server.should_exit = True
         with contextlib.suppress(Exception):
@@ -496,8 +511,15 @@ def phone_state() -> dict:
     out = {"available": companion.available(), "enabled": settings["enabled"], "running": running,
            "error": phone["error"], "network": bool(ip), "address": f"https://{ip}:{PHONE_PORT}" if ip else ""}
     if running and ip:
-        out["qr"] = companion.qr_svg(f"https://{ip}:{PHONE_PORT}/?pair={settings['token']}")
+        out["qr"] = companion.qr_svg(companion.pair_url(ip, PHONE_PORT))
     return out
+
+
+@app.get("/api/companion/hello")
+async def companion_hello():
+    """Lets the app check it reached Kindred, and which computer, before pairing."""
+    return {"app": "kindred", "v": companion.PROTOCOL, "id": companion.load()["id"],
+            "name": companion.computer_name(), "version": VERSION}
 
 
 @app.get("/api/companion")
@@ -559,6 +581,7 @@ async def options(request: Request):
     return {
         "app_version": VERSION,
         "on_phone": from_phone(request),
+        "in_app": "KindredApp/" in request.headers.get("user-agent", ""),
         "languages": [{"code": code, "name": pack.AUTONYM, "gendered": bool(pack.GENDER),
                        "dangling": pack.DANGLING, "sample": pack.VOICE_SAMPLE,
                        "default_character": pack.DEFAULT_CHARACTER,
