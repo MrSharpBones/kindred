@@ -408,7 +408,8 @@ be used on your computer.
 - **Mac:** if the firewall is on (**System Settings > Network > Firewall**), allow
   incoming connections for Python.
 - **Linux:** if you use a firewall such as ufw, allow the port:
-  `sudo ufw allow 8766/tcp`.
+  `sudo ufw allow 8766/tcp`. For the Android app to find the computer by itself, also
+  allow `sudo ufw allow 5353/udp`.
 - If the panel says the companion needs a newer setup, run the installer again (see
   [Updating](#updating)).
 - If your router gives your computer a new address, the old link stops working: scan the

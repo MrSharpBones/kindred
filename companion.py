@@ -9,6 +9,13 @@ Browsers only let a page use the microphone over https (unless it's on the same
 computer), so Kindred makes its own certificate. Phones warn about it once, because
 no public authority vouches for a computer at home; the page explains that.
 
+The Android app needs no warning: the QR code also carries the fingerprint of the
+certificate's key ("key pin"), and the app trusts exactly that key. The key is kept
+when the certificate is remade (for a new address), so the pin stays valid. While the
+companion is on, it's also announced on the home network (mDNS, as _kindred._tcp), so
+the app finds the computer without an address being typed. The announcement holds no
+secret: a phone still has to pair.
+
 Settings, the certificate and its key are kept in companion/, next to server.py.
 """
 
@@ -27,6 +34,10 @@ KEY = DIR / "key.pem"
 COOKIE = "kindred_phone"
 
 
+SERVICE = "_kindred._tcp.local."
+PROTOCOL = 1  # what the app and this server agree on; raised on incompatible changes
+
+
 def available() -> bool:
     """Whether the packages it needs are installed (an older install may lack them)."""
     try:
@@ -42,11 +53,23 @@ def load() -> dict:
         data = json.loads(SETTINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
+    changed = False
     if not isinstance(data.get("token"), str) or len(data["token"]) < 20:
         data["token"] = secrets.token_urlsafe(24)
         data.setdefault("enabled", False)
+        changed = True
+    # Tells this computer apart from another Kindred on the same network. Not a secret.
+    if not isinstance(data.get("id"), str) or len(data["id"]) < 8:
+        data["id"] = secrets.token_hex(6)
+        changed = True
+    if changed:
         save(data)
-    return {"enabled": bool(data.get("enabled")), "token": data["token"]}
+    return {"enabled": bool(data.get("enabled")), "token": data["token"], "id": data["id"]}
+
+
+def computer_name() -> str:
+    """The name the app shows for this computer, like "Kindred on DESKTOP-4F2"."""
+    return (socket.gethostname() or "this computer").split(".")[0][:40]
 
 
 def save(data: dict):
@@ -91,7 +114,8 @@ def lan_ip() -> str | None:
 def ensure_cert(ip: str | None) -> tuple[Path, Path]:
     """A self-signed certificate for this computer, made once and reused.
 
-    It's made again if the computer's address changed or it's close to expiring.
+    It's made again if the computer's address changed or it's close to expiring,
+    but with the same key, so the app's key pin stays valid.
     """
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -110,7 +134,14 @@ def ensure_cert(ip: str | None) -> tuple[Path, Path]:
         except (ValueError, x509.ExtensionNotFound):
             pass  # unreadable: make a new one
 
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = None
+    if KEY.exists():
+        try:
+            key = serialization.load_pem_private_key(KEY.read_bytes(), password=None)
+        except (ValueError, TypeError):
+            key = None  # unreadable: make a new one (paired apps must scan again)
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Kindred on this computer")])
     cert = (
         x509.CertificateBuilder()
@@ -132,6 +163,78 @@ def ensure_cert(ip: str | None) -> tuple[Path, Path]:
                                       serialization.NoEncryption()))
     CERT.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     return CERT, KEY
+
+
+def key_pin() -> str:
+    """Lowercase hex SHA-256 of the certificate's public key (its SubjectPublicKeyInfo).
+
+    This is what the app compares with the key it's shown, the same hash Android
+    computes from Certificate.getPublicKey().getEncoded().
+    """
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+
+    cert = x509.load_pem_x509_certificate(CERT.read_bytes())
+    spki = cert.public_key().public_bytes(serialization.Encoding.DER,
+                                          serialization.PublicFormat.SubjectPublicKeyInfo)
+    digest = hashes.Hash(hashes.SHA256())
+    digest.update(spki)
+    return digest.finalize().hex()
+
+
+def pair_url(ip: str, port: int) -> str:
+    """The address the QR code holds. A phone's camera opens it in the browser (which
+    ignores kp and id); the app also reads the key pin and this computer's id."""
+    settings = load()
+    return f"https://{ip}:{port}/?pair={settings['token']}&kp={key_pin()}&id={settings['id']}"
+
+
+class Announcer:
+    """Announces the companion on the home network over mDNS while it's on.
+
+    Optional: without the zeroconf package, or on a network that drops multicast,
+    the app finds the computer from the address in the QR code instead.
+    """
+
+    def __init__(self):
+        self.zc = None
+        self.info = None
+        self.ip = None
+
+    async def start(self, ip: str | None, port: int):
+        if not ip or ip == self.ip:
+            return
+        await self.stop()
+        try:
+            from zeroconf import IPVersion
+            from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
+        except ImportError:
+            return
+        settings = load()
+        name = f"Kindred on {computer_name()}"
+        host = f"kindred-{settings['id']}.local."
+        info = AsyncServiceInfo(
+            SERVICE, f"{name}.{SERVICE}", port=port, server=host, parsed_addresses=[ip],
+            properties={"v": str(PROTOCOL), "id": settings["id"], "kp": key_pin()[:16]})
+        try:
+            # Only on the home network's interface: not on VPN or virtual-machine adapters.
+            zc = AsyncZeroconf(interfaces=[ip], ip_version=IPVersion.V4Only)
+            await zc.async_register_service(info, allow_name_change=True)
+        except Exception as e:  # noqa: BLE001 - announcing is optional
+            print(f"  Couldn't announce Kindred on the network ({e}); the QR code still works.")
+            return
+        self.zc, self.info, self.ip = zc, info, ip
+
+    async def stop(self):
+        zc, info = self.zc, self.info
+        self.zc = self.info = self.ip = None
+        if zc:
+            try:
+                if info:
+                    await zc.async_unregister_service(info)
+                await zc.async_close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def qr_svg(text: str) -> str:
