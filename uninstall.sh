@@ -6,7 +6,7 @@
 #   - Kindred in your Applications folder (Mac) or apps menu (Linux)
 #   - Kindred's private Python environment (.venv)
 # It asks before removing:
-#   - your conversations, memories and settings (sessions/, memories/, logs/, config.json)
+#   - your conversations, memories and settings (sessions/, memories/, logs/, config.json, companion/)
 #   - the speech-recognition model it downloaded
 #   - the Kindred folder itself, if the one-line installer created it
 #
@@ -56,7 +56,7 @@ if [ -d "$APP/.venv" ]; then rm -rf "$APP/.venv"; ok 'Removed the Python environ
 find "$APP" -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
 
 mine=()
-for x in sessions memories logs config.json; do [ -e "$APP/$x" ] && mine+=("$APP/$x"); done
+for x in sessions memories logs config.json companion; do [ -e "$APP/$x" ] && mine+=("$APP/$x"); done
 if [ "${#mine[@]}" -gt 0 ]; then
     echo
     info 'Your conversations, what each person remembers about you, and your settings are still here.'

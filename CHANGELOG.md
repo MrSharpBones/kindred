@@ -4,14 +4,33 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
-## Not released yet
+## 1.1.1 (2026-12-05)
+
+Small fixes after 1.1.0.
+
+- **No more mixed-up pages after an update.** Browsers could keep parts of the old
+  version and mix them with the new one, so some buttons looked wrong or were empty
+  until a forced refresh. Kindred now makes sure the browser loads the new files.
+- **An easier-to-find phone button.** **📱 Use on your phone** is now a clear button
+  just above **Start**.
+- **A sturdier uninstaller on Windows.** If Windows briefly holds a shortcut open, the
+  uninstaller now waits and carries on, instead of stopping halfway. It also offers to
+  delete the phone companion's pairing details with your other data.
+
+## 1.1.0 (2026-12-05)
+
+Kindred on your phone.
 
 - **Phone companion.** Talk to Kindred from your phone, Android or iPhone, anywhere at
   home, while your computer does the work. Turn it on with **Use on your phone** on the
-  start screen and scan the QR code. Only phones that scanned it can connect. See
-  [Using Kindred on your phone](INSTALL.md#using-kindred-on-your-phone).
-- **Fits on a phone screen.** The conversation and the start screen now fit narrow
-  screens.
+  start screen and scan the QR code with your phone's camera. Only phones that scanned
+  it can connect, and it's off until you turn it on. See
+  [Using Kindred on your phone](https://github.com/MrSharpBones/kindred/blob/main/INSTALL.md#using-kindred-on-your-phone).
+- **Fits on a phone screen.** On phones, the conversation and the corrections are two
+  tabs, and the Corrections tab counts new mistakes you haven't looked at yet. Tap one
+  of your messages to see its correction.
+- **Updating** installs two small new packages that the phone companion needs. Run the
+  install line again as usual.
 
 ## 1.0.0 (2026-12-04)
 
