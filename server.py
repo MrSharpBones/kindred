@@ -8,11 +8,13 @@ opens the conversation page in your browser.
 """
 
 import asyncio
+import contextlib
 import json
 import os
 import random
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -27,11 +29,12 @@ import edge_tts
 import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI, OpenAI
 
 import characters
+import companion
 import langs
 import prompts
 import world
@@ -61,6 +64,7 @@ DEFAULT_CONFIG = {
     "whisper": {"model": "small", "device": "cpu", "compute_type": "int8", "beam_size": 3},
     "student_gender": "masculino",  # masculino | femenino | "" (neutral)
     "port": 8765,
+    "phone_port": 8766,  # the companion app's secure address on the home network
     "open_browser": True,
 }
 
@@ -396,6 +400,135 @@ def helper_vars(settings: dict, char: dict | None = None) -> dict:
 app = FastAPI(title="Kindred")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+# ── Companion app (Kindred on a phone, over the home network) ─────────────────
+
+PHONE_PORT = int(CFG.get("phone_port") or 8766)
+PHONE_HOST = "0.0.0.0"  # every network this computer is on, so a phone can reach it
+# Unpaired phones may load these: the page's own code and icon, nothing personal.
+PHONE_OPEN_PATHS = ("/static/", "/icon.png")
+
+
+def from_phone(request: Request) -> bool:
+    """Whether the request came in through the companion server, not this computer's own."""
+    server = request.scope.get("server")
+    return bool(server) and server[1] == PHONE_PORT and request.scope.get("scheme") == "https"
+
+
+@app.middleware("http")
+async def phone_pairing(request: Request, call_next):
+    """Phones must have paired by scanning the QR code, which carries a secret.
+
+    The secret arrives as ?pair=… on the address the code opens. It's kept in a
+    cookie for the page's later requests; the address keeps it too, so a home-screen
+    icon made from it (which on iPhones has its own cookies) still works.
+    """
+    if not from_phone(request):
+        return await call_next(request)
+    path = request.url.path
+    if path.startswith(PHONE_OPEN_PATHS):
+        return await call_next(request)
+    pair = request.query_params.get("pair")
+    if companion.token_ok(pair):
+        response = await call_next(request)
+        response.set_cookie(companion.COOKIE, pair, max_age=400 * 86400, httponly=True,
+                            secure=True, samesite="lax")
+        return response
+    if companion.token_ok(request.cookies.get(companion.COOKIE)):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return Response(status_code=403)
+    return HTMLResponse(companion.PAIR_PAGE, status_code=403, headers={"Cache-Control": "no-store"})
+
+
+class _PhoneServer(uvicorn.Server):
+    def capture_signals(self):
+        return contextlib.nullcontext()  # Ctrl+C is handled by the main server
+
+
+phone = {"server": None, "task": None, "error": ""}
+
+
+async def start_phone():
+    """Starts the companion server inside the main server's event loop."""
+    if phone["server"] or not companion.available():
+        return
+    phone["error"] = ""
+    try:
+        cert, key = companion.ensure_cert(companion.lan_ip())
+        # Bind it here, so a busy port is an error to show, not uvicorn exiting the app.
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if sys.platform != "win32":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((PHONE_HOST, PHONE_PORT))
+        sock.set_inheritable(True)
+    except OSError as e:
+        phone["error"] = f"port {PHONE_PORT}: {e.strerror or e}"
+        print(f"  Couldn't start the phone companion on {phone['error']}")
+        return
+    config = uvicorn.Config(app, ssl_certfile=str(cert), ssl_keyfile=str(key),
+                            lifespan="off", log_level="warning")
+    server = _PhoneServer(config)
+    phone["server"] = server
+    phone["task"] = asyncio.create_task(server.serve(sockets=[sock]))
+    ip = companion.lan_ip()
+    print(f"  Phone companion on: https://{ip or '<this computer>'}:{PHONE_PORT}")
+
+
+async def stop_phone():
+    server, task = phone["server"], phone["task"]
+    phone.update(server=None, task=None)
+    if server:
+        server.should_exit = True
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(task, 10)
+        print("  Phone companion off.")
+
+
+def local_only(request: Request):
+    if from_phone(request) or (request.client and request.client.host not in ("127.0.0.1", "::1")):
+        raise HTTPException(403, "Only from the computer Kindred runs on.")
+
+
+def phone_state() -> dict:
+    settings = companion.load()
+    ip = companion.lan_ip()
+    running = bool(phone["server"]) and phone["server"].started
+    out = {"available": companion.available(), "enabled": settings["enabled"], "running": running,
+           "error": phone["error"], "network": bool(ip), "address": f"https://{ip}:{PHONE_PORT}" if ip else ""}
+    if running and ip:
+        out["qr"] = companion.qr_svg(f"https://{ip}:{PHONE_PORT}/?pair={settings['token']}")
+    return out
+
+
+@app.get("/api/companion")
+async def companion_get(request: Request):
+    local_only(request)
+    if phone["server"] and not phone["server"].started:
+        await asyncio.sleep(0.5)  # it was just started: give it a moment
+    return phone_state()
+
+
+@app.post("/api/companion")
+async def companion_set(request: Request):
+    """Body: {"enabled": true|false} turns it on or off; {"unpair": true} disconnects phones."""
+    local_only(request)
+    body = await request.json()
+    if body.get("unpair"):
+        companion.new_token()
+    if "enabled" in body:
+        companion.set_enabled(body["enabled"])
+        await (start_phone() if body["enabled"] else stop_phone())
+        for _ in range(20):
+            if not phone["server"] or phone["server"].started or phone["task"].done():
+                break
+            await asyncio.sleep(0.1)
+    return phone_state()
+
+
+@app.get("/icon.png")
+async def icon():
+    return FileResponse(ROOT / "assets" / "kindred.png", headers={"Cache-Control": "max-age=86400"})
+
 
 @app.get("/")
 async def index():
@@ -410,17 +543,17 @@ async def get_status():
 @app.post("/api/shutdown")
 async def shutdown(request: Request):
     """Lets a newer launch replace this server (only from this computer)."""
-    if request.client and request.client.host not in ("127.0.0.1", "::1"):
-        raise HTTPException(403)
+    local_only(request)
     print("\n  A newer version is starting; closing this one.")
     threading.Timer(0.3, lambda: os._exit(0)).start()
     return {"ok": True}
 
 
 @app.get("/api/options")
-async def options():
+async def options(request: Request):
     return {
         "app_version": VERSION,
+        "on_phone": from_phone(request),
         "languages": [{"code": code, "name": pack.AUTONYM, "gendered": bool(pack.GENDER),
                        "dangling": pack.DANGLING, "sample": pack.VOICE_SAMPLE,
                        "default_character": pack.DEFAULT_CHARACTER,
@@ -927,7 +1060,21 @@ def main():
     print(f"\n  Kindred {VERSION}, running at {url}\n  (Close this window or press Ctrl+C to quit)\n")
     if CFG.get("open_browser"):
         threading.Timer(1.5, lambda: open_ui(url)).start()
-    uvicorn.run(app, host="127.0.0.1", port=CFG["port"], log_level="warning")
+    asyncio.run(serve())
+
+
+async def serve():
+    """This computer's own server, plus the phone companion if it's turned on."""
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=CFG["port"], log_level="warning"))
+    if companion.load()["enabled"]:
+        if companion.available():
+            await start_phone()
+        else:
+            print("  The phone companion needs a newer setup: run the installer again.")
+    try:
+        await server.serve()
+    finally:
+        await stop_phone()
 
 
 if __name__ == "__main__":

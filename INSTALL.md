@@ -18,7 +18,7 @@ programming. Allow about 30 minutes, most of it waiting for downloads.
 
 **Mac and Linux:** [all in one section](#mac-and-linux)
 
-**Any system:** [installing by hand](#installing-by-hand)
+**Any system:** [using Kindred on your phone](#using-kindred-on-your-phone) · [installing by hand](#installing-by-hand)
 
 ## Before you start
 
@@ -151,6 +151,7 @@ Double-click the **Kindred** icon on your desktop, or find Kindred in the Start 
 - If they answer before you've finished, set **Pause** to a longer value.
 - You can type instead of talking, at the bottom of the conversation.
 - Click any word or sentence they say to see a translation.
+- You can also talk from your phone: see [Using Kindred on your phone](#using-kindred-on-your-phone).
 
 ## Updating
 
@@ -368,6 +369,50 @@ microphone permission for the page.
 **Something else.** Run the installer with `--dry-run` and look at what it reports.
 Kindred's diagnostics are in its `logs` folder. If you're stuck,
 [open an issue](https://github.com/MrSharpBones/kindred/issues).
+
+## Using Kindred on your phone
+
+Kindred has an optional companion app: talk from your phone anywhere at home while
+your computer does the work, so the phone's battery barely notices. It works on
+Android phones and iPhones, in the phone's browser, with nothing to install on the
+phone.
+
+1. Start Kindred on your computer as usual.
+2. At the bottom of the start screen, choose **📱 Use on your phone**, and turn on
+   **Phone companion**.
+3. If Windows asks whether to let Python use your networks, choose **Allow**.
+4. Scan the QR code with your phone's camera and open the link. Your phone and your
+   computer need to be on the same Wi-Fi.
+5. Your phone warns that the connection isn't private. That's expected: the page comes
+   from your own computer, not the internet, and no public authority vouches for a
+   computer at home. Tap **Advanced**, then **Proceed** (Android) or **Show Details**,
+   then **visit this website** (iPhone).
+6. Allow the microphone, fill in your name and language, and start talking.
+
+To get a Kindred icon on your phone, choose **Add to Home Screen** in the browser's
+menu. Keep Kindred open on your computer while you use your phone. The companion stays
+on, even after a restart, until you turn it off in the same place.
+
+**Who can use it:** only phones that scanned the code. Anyone else on your Wi-Fi gets a
+page asking them to scan it. To lock out every phone, choose **Disconnect all phones**,
+then scan the new code to pair yours again. While the companion is off, Kindred can only
+be used on your computer.
+
+**If your phone can't open the page:**
+
+- Check that both are on the same Wi-Fi: not a guest network, and not mobile data.
+- **Windows:** your Wi-Fi may be set as a public network, or Python was blocked. In
+  **Settings > Network & internet > Wi-Fi**, open your network and choose **Private
+  network**. Then in **Windows Security > Firewall & network protection > Allow an app
+  through firewall**, tick **Private** for Python.
+- **Mac:** if the firewall is on (**System Settings > Network > Firewall**), allow
+  incoming connections for Python.
+- **Linux:** if you use a firewall such as ufw, allow the port:
+  `sudo ufw allow 8766/tcp`.
+- If the panel says the companion needs a newer setup, run the installer again (see
+  [Updating](#updating)).
+- If your router gives your computer a new address, the old link stops working: scan the
+  code again.
 
 ## Installing by hand
 

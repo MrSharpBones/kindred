@@ -92,6 +92,9 @@ Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.
 - **Session review.** At the end, you get a summary of your mistakes, new vocabulary
   and what to work on.
 - **Self-healing.** If LM Studio drops the model, the app reloads it and carries on.
+- **Phone companion (optional).** Scan a QR code and talk from your phone, Android or
+  iPhone, anywhere at home. Your computer still does the work. See
+  [Using Kindred on your phone](INSTALL.md#using-kindred-on-your-phone).
 
 ## What to expect
 
@@ -157,6 +160,9 @@ private, but it has limits worth knowing about:
   detection in the page. The model and speech recognition work offline.
 - **Three languages to practise:** Spanish, English and French. Feedback comes in 16
   languages.
+- **The phone companion is new.** It hasn't had much use on real phones yet,
+  especially iPhones. Phones show a security warning the first time, because the
+  connection's certificate comes from your own computer.
 - **It's mostly tested on Windows.** The Mac and Linux installer is tested automatically
   on clean machines, but has had less real use.
 
@@ -213,6 +219,7 @@ you've turned on API-key authentication in LM Studio's server settings (put the 
 | `whisper.device` | `cpu`, or `cuda` if you have spare GPU memory |
 | `student_gender` | `masculino` or `femenino`, for how Spanish and French speakers address you. You can also change this on the start screen |
 | `port` | Where the app's local server runs |
+| `phone_port` | Where the phone companion listens on your home network, when it's turned on. 8766 is the default |
 | `app_window` | Open as its own app window instead of a browser tab |
 
 ## Adding a language or a person
@@ -254,6 +261,9 @@ Your data stays in the project folder and is excluded from git:
   to Microsoft to be spoken. Your own voice and words are not sent.
 - **Voice detection** ([vad-web](https://github.com/ricky0123/vad)) runs in the page,
   but its code is loaded from the jsDelivr CDN.
+- **The phone companion is off unless you turn it on.** When it's on, Kindred also
+  listens on your home network, over an encrypted connection, and only phones that
+  scanned its QR code can use it. Nothing goes through the internet on the way.
 
 ## How it's built
 

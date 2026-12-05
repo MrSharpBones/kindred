@@ -712,6 +712,20 @@ function sayOnce(text, rate = '-20%') {
 
 // ── Corrections ──────────────────────────────────────────────────────────────
 
+// Phones show the conversation and the corrections as two tabs. The Corrections tab
+// counts new mistakes you haven't looked at yet.
+const onPhoneLayout = matchMedia('(max-width: 600px)');
+function showTab(tab) {
+  document.body.classList.toggle('tab-corr', tab === 'corr');
+  $$('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if (tab === 'corr') setUnseen(0);
+}
+function setUnseen(n) {
+  S.unseen = n;
+  $('#corrCount').textContent = n;
+  $('#corrCount').classList.toggle('hidden', !n);
+}
+
 
 function requestCorrection(text, context, bubble) {
   const c = { id: 'c' + Math.random().toString(36).slice(2, 10), original: text, status: 'pending', corrected: '', explanation: '' };
@@ -732,6 +746,7 @@ function requestCorrection(text, context, bubble) {
     }
     catch (e) { c.status = 'failed'; c.explanation = e.message; }
     drawCard(card, c);
+    if ((c.status === 'error' || c.status === 'natural') && !document.body.classList.contains('tab-corr')) setUnseen((S.unseen || 0) + 1);
     bubble.classList.add('mark-' + c.status);
     if (['error', 'natural', 'correct'].includes(c.status)) {
       const m = document.createElement('span');
@@ -796,6 +811,8 @@ async function startConversation() {
   S.corrPromises = [];
   $('#messages').innerHTML = '';
   $('#corrections').innerHTML = `<p class="empty">${esc(t('corrEmpty'))}</p>`;
+  showTab('chat');
+  setUnseen(0);
   $('#topicLabel').textContent = topicText();
   setHeader();
   S.started = true;
@@ -1040,6 +1057,51 @@ async function forgetPerson(id) {
   loadPeople();
 }
 
+// ── Phone companion ──────────────────────────────────────────────────────────
+// Turned on from the computer: the panel shows a QR code that pairs a phone, which
+// then uses Kindred over the home Wi-Fi while this computer does the work.
+
+async function openPhone() {
+  openModal(LOADING(t('loading')));
+  try { renderPhone(await api('/api/companion')); }
+  catch (e) { openModal(`<h1>${esc(t('phoneTitle'))}</h1><p>${esc(t('error'))}: ${esc(e.message)}</p>`); }
+}
+
+async function changePhone(body) {
+  try { return renderPhone(await api('/api/companion', body)); }
+  catch (e) { toast(t('error') + ': ' + e.message, 6000); openPhone(); }
+}
+
+function renderPhone(c) {
+  const warn = msg => `<p class="phone-warn">${esc(msg)}</p>`;
+  let body = '';
+  if (!c.available) body = warn(t('phoneMissing'));
+  else {
+    body = `<label class="phone-switch"><input type="checkbox" id="phoneOn"${c.enabled ? ' checked' : ''}>
+      <span>${esc(t('phoneSwitch'))}</span></label>`;
+    if (!c.enabled) body += `<p class="meta">${esc(t('phoneOffNote'))}</p>`;
+    else if (c.error) body += warn(t('phoneError', { msg: c.error }));
+    else if (!c.network) body += warn(t('phoneNoNet'));
+    else if (c.qr) {
+      body += `<div class="phone-pair"><div class="qr" role="img" aria-label="${esc(t('phoneQr'))}">${c.qr}</div>
+        <ol>${t('phoneSteps').map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
+        <p class="meta">${esc(t('phoneFirewall'))}</p>
+        <div class="phone-actions"><span class="phone-addr">${esc(c.address)}</span>
+          <button type="button" class="secondary" id="phoneUnpair">${esc(t('phoneUnpair'))}</button></div>`;
+    } else body += LOADING(t('loading'));
+  }
+  openModal(`<h1>${esc(t('phoneTitle'))}</h1><p class="meta">${esc(t('phoneLead'))}</p>${body}`);
+  const on = $('#phoneOn');
+  if (on) on.onchange = () => { on.disabled = true; changePhone({ enabled: on.checked }); };
+  const unpair = $('#phoneUnpair');
+  if (unpair) unpair.onclick = async () => {
+    if (!confirm(t('phoneUnpairAsk'))) return;
+    await changePhone({ unpair: true });
+    toast(t('phoneUnpaired'), 6000);
+  };
+  if (c.enabled && !c.running && !c.error && c.network && c.available) setTimeout(() => { if (!$('#modal').classList.contains('hidden') && $('#phoneOn')) openPhone(); }, 1000);
+}
+
 // First launch: take "your language" from the browser (which follows the system's
 // language), so the app opens in it. If that's also the default language to practise,
 // start with someone who speaks another one, English if you're not an English speaker.
@@ -1059,6 +1121,7 @@ function firstLaunchLanguages(d) {
 async function loadOptions() {
   S.opts = await api('/api/options');
   $('#appVersion').textContent = `Kindred ${S.opts.app_version || ''}`;
+  $('#btnPhone').classList.toggle('hidden', !!S.opts.on_phone);  // offered on the computer only
   S.chars = (S.opts.characters || []).map(c => ({ ...c, memory: { conversations: 0 } }));
   const d = S.opts.defaults;
   if (!S.settings.native) firstLaunchLanguages(d);
@@ -1166,6 +1229,8 @@ $('#btnStart').onclick = startConversation;
 $('#btnNew').onclick = openSetup;
 $('#btnReview').onclick = finishAndReview;
 $('#btnHistory').onclick = openHistory;
+$('#btnPhone').onclick = openPhone;
+$('#tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); };
 $('#orb').onclick = orbClick;
 $('#modalClose').onclick = closeModal;
 
@@ -1217,6 +1282,7 @@ $('#messages').addEventListener('click', e => {
   if (user?.dataset.cid) {
     const card = document.getElementById(user.dataset.cid);
     if (card) {
+      if (onPhoneLayout.matches) showTab('corr');
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       card.classList.add('flash');
       setTimeout(() => card.classList.remove('flash'), 1200);

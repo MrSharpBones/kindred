@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kindred</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="icon" type="image/png" href="/icon.png">
+  <meta name="theme-color" content="#f7f3ec">
   <!-- Voice activity detection (Silero VAD running in the browser) -->
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
@@ -26,6 +29,12 @@
     <button class="ghost" id="btnNew" data-i18n="newConv"></button>
   </div>
 </header>
+
+<!-- On phones, the conversation and the corrections are two tabs -->
+<nav class="tabs" id="tabs">
+  <button type="button" class="on" data-tab="chat" data-i18n="tabChat"></button>
+  <button type="button" data-tab="corr"><span data-i18n="corrections"></span><span class="count hidden" id="corrCount"></span></button>
+</nav>
 
 <main class="layout">
   <section class="chat">
@@ -118,7 +127,10 @@
       </div>
       <button class="primary big" id="btnStart" data-i18n="start" disabled></button>
       <p class="hint" data-i18n-html="hint"></p>
-      <p class="version" id="appVersion"></p>
+      <div class="foot-row">
+        <span class="version" id="appVersion"></span>
+        <button type="button" class="phone-btn hidden" id="btnPhone" data-i18n="phoneBtn"></button>
+      </div>
     </div>
   </div>
 </div>
