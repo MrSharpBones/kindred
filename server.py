@@ -532,7 +532,12 @@ async def icon():
 
 @app.get("/")
 async def index():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+    # Stamp the page's scripts and styles with when they last changed, so a browser
+    # never pairs a new page with an old copy of them it kept from before an update.
+    stamp = str(int(max(p.stat().st_mtime for p in STATIC.iterdir())))
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = re.sub(r'"(/static/[\w.-]+\.(?:css|js))"', rf'"\1?v={stamp}"', html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/status")
