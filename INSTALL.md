@@ -415,6 +415,64 @@ be used on your computer.
 - If your router gives your computer a new address, the old link stops working: scan the
   code again.
 
+## Using Kindred away from home
+
+The phone companion can also work away from home: on mobile data, at work, at a
+friend's. It uses [Tailscale](https://tailscale.com), a free app (for personal use) that
+links your own devices into a private network. Your conversations go directly between
+your phone and your computer, encrypted end to end. Tailscale's servers only help the
+two find each other, and Kindred has no server of its own in between. Nothing on your
+router needs changing.
+
+Kindred guides each step and checks it worked. On your computer, open **📱 Use on your
+phone**, turn on **Phone companion**, and look under **Away from home**:
+
+1. **Tailscale installed.** Choose **Install Tailscale**. On Windows, Kindred installs it
+   with winget if your computer has it, in a window you can follow; otherwise it opens
+   the download page. On a Mac it opens the download page. On Linux it shows the one
+   line to run in a terminal.
+2. **Signed in.** Choose **Sign in** and sign in with Google, Microsoft, Apple or
+   GitHub. (On Linux, run `sudo tailscale up` and open the link it shows.) The check
+   then shows your computer's Tailscale address.
+3. **Your phone connects.** On your phone, install Tailscale from the Play Store or the
+   App Store, sign in with **the same account**, and turn it on. The check turns green
+   the first time your phone reaches Kindred through Tailscale.
+
+Then:
+
+- **The Kindred app for Android** finds your computer by itself, at home or away. It
+  tries the home address first, then the Tailscale address. If you scanned its code
+  before setting up Tailscale, it learns the new address the next time it connects at
+  home. If it can't find your computer away from home, it says how to set up Tailscale
+  and keeps trying.
+- **A phone's browser (iPhone too):** scan the second code under **Away from home**
+  once, then bookmark the page or add it to your home screen. The browser shows the
+  same one-time warning as at home.
+
+**Without the warning in browsers (optional):** if you turn on HTTPS certificates in
+[Tailscale's admin console](https://login.tailscale.com/admin/dns) (DNS page), you can
+turn on **Trusted certificate for browsers** in Kindred. Browsers then open the
+`…ts.net` address without a warning. The catch: such certificates are listed in public
+certificate transparency logs, so your computer's Tailscale name (like
+`my-pc.tail1234.ts.net`) becomes public. That doesn't let anyone in, because only your
+own devices can reach it, but it's off unless you turn it on. The Android app works
+either way.
+
+**Keep this computer awake:** a sleeping computer can't answer your phone. While the
+phone companion is on, Kindred stops the computer going to sleep (the screen can still
+turn off). Turn it off under **Away from home** if you prefer. It ends when you turn the
+companion off or close Kindred.
+
+**If your phone can't reach Kindred away from home:**
+
+- Check that Tailscale is on, on both the phone and the computer, with the same account,
+  and that the computer is awake with Kindred open.
+- **Windows:** Windows may treat the Tailscale network as public and block it. If the
+  third check shows **!**, choose **Allow through Windows Firewall**. Kindred adds one
+  rule that lets in only Tailscale devices, and only to Kindred's port, after Windows
+  asks you to confirm.
+- **Linux with ufw:** `sudo ufw allow in on tailscale0 to any port 8766 proto tcp`.
+
 ## Installing by hand
 
 If you'd rather do it yourself, on any system:

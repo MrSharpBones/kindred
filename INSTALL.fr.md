@@ -462,6 +462,68 @@ s'utilise que sur ton ordinateur.
 - Si ta box donne une nouvelle adresse à ton ordinateur, l'ancien lien ne marche plus :
   scanne le code de nouveau.
 
+## Utiliser Kindred hors de chez toi
+
+Le compagnon sur le téléphone fonctionne aussi hors de chez toi : en données mobiles, au
+travail, chez un ami. Il utilise [Tailscale](https://tailscale.com), une application
+gratuite (pour un usage personnel) qui relie tes propres appareils dans un réseau privé.
+Tes conversations vont directement entre ton téléphone et ton ordinateur, chiffrées de
+bout en bout. Les serveurs de Tailscale les aident seulement à se trouver, et Kindred n'a
+aucun serveur à lui entre les deux. Rien à changer sur ta box.
+
+Kindred te guide à chaque étape et vérifie que ça a marché. Sur ton ordinateur, ouvre
+**📱 Utiliser sur ton téléphone**, active **Compagnon sur le téléphone** et regarde sous
+**Hors de chez toi** :
+
+1. **Tailscale installé.** Choisis **Installer Tailscale**. Sous Windows, Kindred
+   l'installe avec winget si ton ordinateur l'a, dans une fenêtre que tu peux suivre ;
+   sinon il ouvre la page de téléchargement. Sur Mac, il ouvre la page de
+   téléchargement. Sous Linux, il affiche la ligne à lancer dans un terminal.
+2. **Connecté.** Choisis **Se connecter** et connecte-toi avec Google, Microsoft, Apple
+   ou GitHub. (Sous Linux, lance `sudo tailscale up` et ouvre le lien affiché.) La
+   vérification affiche alors l'adresse Tailscale de ton ordinateur.
+3. **Ton téléphone se connecte.** Sur ton téléphone, installe Tailscale depuis le Play
+   Store ou l'App Store, connecte-toi avec **le même compte** et active-le. La
+   vérification passe au vert la première fois que ton téléphone joint Kindred via
+   Tailscale.
+
+Ensuite :
+
+- **L'application Kindred pour Android** trouve ton ordinateur toute seule, chez toi ou
+  ailleurs. Elle essaie d'abord l'adresse de la maison, puis l'adresse Tailscale. Si tu
+  as scanné son code avant de configurer Tailscale, elle apprend la nouvelle adresse la
+  prochaine fois qu'elle se connecte à la maison. Si elle ne trouve pas ton ordinateur
+  hors de chez toi, elle explique comment configurer Tailscale et continue d'essayer.
+- **Le navigateur d'un téléphone (iPhone aussi) :** scanne une fois le deuxième code
+  sous **Hors de chez toi**, puis ajoute la page aux favoris ou à l'écran d'accueil. Le
+  navigateur affiche le même avertissement unique qu'à la maison.
+
+**Sans l'avertissement dans les navigateurs (facultatif) :** si tu actives les
+certificats HTTPS dans la [console d'administration de
+Tailscale](https://login.tailscale.com/admin/dns) (page DNS), tu peux activer
+**Certificat de confiance pour les navigateurs** dans Kindred. Les navigateurs ouvrent
+alors l'adresse `…ts.net` sans avertissement. L'inconvénient : ces certificats sont
+publiés dans des journaux publics de transparence des certificats, donc le nom Tailscale
+de ton ordinateur (comme `mon-pc.tail1234.ts.net`) devient public. Cela ne permet à
+personne d'entrer, car seuls tes propres appareils peuvent le joindre, mais c'est
+désactivé sauf si tu l'actives. L'application Android fonctionne dans les deux cas.
+
+**Garder cet ordinateur éveillé :** un ordinateur en veille ne peut pas répondre à ton
+téléphone. Tant que le compagnon sur le téléphone est activé, Kindred empêche
+l'ordinateur de se mettre en veille (l'écran peut quand même s'éteindre). Tu peux le
+désactiver sous **Hors de chez toi**. Cela s'arrête quand tu désactives le compagnon ou
+fermes Kindred.
+
+**Si ton téléphone ne joint pas Kindred hors de chez toi :**
+
+- Vérifie que Tailscale est activé sur le téléphone et sur l'ordinateur, avec le même
+  compte, et que l'ordinateur est éveillé avec Kindred ouvert.
+- **Windows :** Windows traite peut-être le réseau Tailscale comme public et le bloque.
+  Si la troisième vérification affiche **!**, choisis **Autoriser dans le pare-feu
+  Windows**. Kindred ajoute une règle qui ne laisse entrer que les appareils Tailscale,
+  et seulement vers le port de Kindred, après que Windows t'a demandé de confirmer.
+- **Linux avec ufw :** `sudo ufw allow in on tailscale0 to any port 8766 proto tcp`.
+
 ## Installer à la main
 
 Si tu préfères le faire toi-même, sur n'importe quel système :

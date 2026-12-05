@@ -450,6 +450,65 @@ usar en tu computadora.
 - Si el router le da una dirección nueva a tu computadora, el enlace anterior deja de
   funcionar: vuelve a escanear el código.
 
+## Usar Kindred fuera de casa
+
+El compañero en el teléfono también funciona fuera de casa: con datos móviles, en el
+trabajo, en casa de un amigo. Usa [Tailscale](https://tailscale.com), una aplicación
+gratuita (para uso personal) que une tus propios dispositivos en una red privada. Tus
+conversaciones van directamente entre tu teléfono y tu computadora, cifradas de extremo a
+extremo. Los servidores de Tailscale solo los ayudan a encontrarse, y Kindred no tiene
+ningún servidor propio en medio. No hay que cambiar nada en el router.
+
+Kindred te guía en cada paso y comprueba que funcionó. En tu computadora, abre **📱 Usar
+en tu teléfono**, activa **Compañero en el teléfono** y mira en **Fuera de casa**:
+
+1. **Tailscale instalado.** Elige **Instalar Tailscale**. En Windows, Kindred lo instala
+   con winget si tu computadora lo tiene, en una ventana que puedes seguir; si no, abre
+   la página de descarga. En Mac abre la página de descarga. En Linux muestra la línea
+   que hay que ejecutar en una terminal.
+2. **Sesión iniciada.** Elige **Iniciar sesión** y entra con Google, Microsoft, Apple o
+   GitHub. (En Linux, ejecuta `sudo tailscale up` y abre el enlace que muestra.) La
+   comprobación muestra entonces la dirección de Tailscale de tu computadora.
+3. **Tu teléfono se conecta.** En tu teléfono, instala Tailscale desde Play Store o App
+   Store, inicia sesión con **la misma cuenta** y actívalo. La comprobación se pone en
+   verde la primera vez que tu teléfono llega a Kindred a través de Tailscale.
+
+Después:
+
+- **La aplicación Kindred para Android** encuentra tu computadora sola, en casa o fuera.
+  Prueba primero la dirección de casa y luego la de Tailscale. Si escaneaste su código
+  antes de configurar Tailscale, aprende la nueva dirección la próxima vez que se conecte
+  en casa. Si no encuentra tu computadora fuera de casa, explica cómo configurar
+  Tailscale y sigue intentándolo.
+- **El navegador de un teléfono (también iPhone):** escanea una vez el segundo código de
+  **Fuera de casa** y guarda la página en favoritos o agrégala a la pantalla de inicio.
+  El navegador muestra el mismo aviso único que en casa.
+
+**Sin el aviso en los navegadores (opcional):** si activas los certificados HTTPS en la
+[consola de administración de Tailscale](https://login.tailscale.com/admin/dns) (página
+DNS), puedes activar **Certificado de confianza para navegadores** en Kindred. Los
+navegadores abren entonces la dirección `…ts.net` sin aviso. El inconveniente: estos
+certificados se publican en registros públicos de transparencia de certificados, así que
+el nombre de Tailscale de tu computadora (como `mi-pc.tail1234.ts.net`) se vuelve
+público. Eso no deja entrar a nadie, porque solo tus propios dispositivos pueden llegar
+a ella, pero está desactivado salvo que lo actives. La aplicación de Android funciona de
+las dos maneras.
+
+**Mantener esta computadora despierta:** una computadora suspendida no puede responder a
+tu teléfono. Mientras el compañero en el teléfono esté activado, Kindred evita que la
+computadora se suspenda (la pantalla sí puede apagarse). Puedes desactivarlo en **Fuera
+de casa**. Termina cuando apagas el compañero o cierras Kindred.
+
+**Si tu teléfono no llega a Kindred fuera de casa:**
+
+- Comprueba que Tailscale esté activado en el teléfono y en la computadora, con la misma
+  cuenta, y que la computadora esté despierta con Kindred abierto.
+- **Windows:** es posible que Windows trate la red de Tailscale como pública y la
+  bloquee. Si la tercera comprobación muestra **!**, elige **Permitir en el firewall de
+  Windows**. Kindred añade una regla que solo deja entrar a dispositivos de Tailscale, y
+  solo al puerto de Kindred, después de que Windows te pida confirmarlo.
+- **Linux con ufw:** `sudo ufw allow in on tailscale0 to any port 8766 proto tcp`.
+
 ## Instalar a mano
 
 Si prefieres hacerlo tú mismo, en cualquier sistema:
