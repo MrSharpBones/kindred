@@ -1,5 +1,7 @@
 # Installing Kindred
 
+**English** · [Español](INSTALL.es.md) · [Français](INSTALL.fr.md)
+
 This guide walks you through every step. You don't need to know anything about
 programming. Allow about 30 minutes, most of it waiting for downloads.
 

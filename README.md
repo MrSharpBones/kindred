@@ -12,7 +12,7 @@ and a small library that loads in the page (see [Privacy](#privacy)).
 
 ![A conversation in Spanish with Elena. Her replies and the learner's messages are on the left; on the right, the corrections panel shows each sentence corrected, with a short explanation in English.](docs/images/conversation.png)
 
-**[Download page](https://mrsharpbones.github.io/kindred/)** · [Install it](#install) · [What to expect](#what-to-expect) · [Known limitations](#known-limitations) · [Full install guide](INSTALL.md)
+**[Download page](https://mrsharpbones.github.io/kindred/)** · [Install it](#install) · [What to expect](#what-to-expect) · [Known limitations](#known-limitations) · [Full install guide](INSTALL.md) ([es](INSTALL.es.md), [fr](INSTALL.fr.md))
 
 ## What it does
 
@@ -150,6 +150,7 @@ it's safe to run again.
 
 **[INSTALL.md](INSTALL.md) has the full guide:** what your computer needs, each step
 explained, updating, uninstalling and troubleshooting, for Windows, Mac and Linux.
+It's also available [en español](INSTALL.es.md) and [en français](INSTALL.fr.md).
 
 **In short, you need:**
 
