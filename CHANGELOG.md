@@ -4,6 +4,19 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
+## 1.1.1 (2026-12-05)
+
+Small fixes after 1.1.0.
+
+- **No more mixed-up pages after an update.** Browsers could keep parts of the old
+  version and mix them with the new one, so some buttons looked wrong or were empty
+  until a forced refresh. Kindred now makes sure the browser loads the new files.
+- **An easier-to-find phone button.** **📱 Use on your phone** is now a clear button
+  just above **Start**.
+- **A sturdier uninstaller on Windows.** If Windows briefly holds a shortcut open, the
+  uninstaller now waits and carries on, instead of stopping halfway. It also offers to
+  delete the phone companion's pairing details with your other data.
+
 ## 1.1.0 (2026-12-05)
 
 Kindred on your phone.
