@@ -37,6 +37,8 @@ import prompts
 import world
 
 ROOT = Path(__file__).resolve().parent
+# Kindred's version, from the VERSION file that each release is built with.
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").exists() else "dev"
 STATIC = ROOT / "static"
 SESSIONS = ROOT / "sessions"
 SESSIONS.mkdir(exist_ok=True)
@@ -418,6 +420,7 @@ async def shutdown(request: Request):
 @app.get("/api/options")
 async def options():
     return {
+        "app_version": VERSION,
         "languages": [{"code": code, "name": pack.AUTONYM, "gendered": bool(pack.GENDER),
                        "dangling": pack.DANGLING, "sample": pack.VOICE_SAMPLE,
                        "default_character": pack.DEFAULT_CHARACTER,
@@ -921,7 +924,7 @@ def main():
     threading.Thread(target=start_llm, daemon=True).start()
     threading.Thread(target=start_stt, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
-    print(f"\n  Running at {url}\n  (Close this window or press Ctrl+C to quit)\n")
+    print(f"\n  Kindred {VERSION}, running at {url}\n  (Close this window or press Ctrl+C to quit)\n")
     if CFG.get("open_browser"):
         threading.Timer(1.5, lambda: open_ui(url)).start()
     uvicorn.run(app, host="127.0.0.1", port=CFG["port"], log_level="warning")

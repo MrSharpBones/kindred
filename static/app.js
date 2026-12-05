@@ -1058,6 +1058,7 @@ function firstLaunchLanguages(d) {
 
 async function loadOptions() {
   S.opts = await api('/api/options');
+  $('#appVersion').textContent = `Kindred ${S.opts.app_version || ''}`;
   S.chars = (S.opts.characters || []).map(c => ({ ...c, memory: { conversations: 0 } }));
   const d = S.opts.defaults;
   if (!S.settings.native) firstLaunchLanguages(d);

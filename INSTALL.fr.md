@@ -82,8 +82,8 @@ et dans le menu Démarrer.
 
 ## Installer depuis un téléchargement
 
-1. Sur la [page du projet](https://github.com/MrSharpBones/kindred), clique sur le
-   bouton vert **Code**, puis sur **Download ZIP**.
+1. Télécharge [kindred.zip](https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.zip). C'est la dernière version publiée ; la
+   [page des versions](https://github.com/MrSharpBones/kindred/releases/latest) indique ce qui est nouveau (en anglais).
 2. Trouve le ZIP dans ton dossier Téléchargements. Fais un clic droit dessus et choisis
    **Extraire tout…**. Choisis un endroit où tu vas le garder, par exemple ton dossier
    Documents.
@@ -318,9 +318,8 @@ curl -fsSL https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.s
 ```
 
 > Comme sous Windows, tu peux [lire install.sh](install.sh) avant de l'exécuter. Pour ne
-> pas l'exécuter directement depuis internet, télécharge le ZIP depuis la
-> [page du projet](https://github.com/MrSharpBones/kindred), extrais-le et, dans le
-> Terminal, lance `bash install.sh` dans le dossier extrait. Sur un Mac, utilise le
+> pas l'exécuter directement depuis internet, télécharge [kindred.tar.gz](https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.tar.gz),
+> ouvre-le pour l'extraire et, dans le Terminal, lance `bash install.sh` dans le dossier extrait. Sur un Mac, utilise le
 > Terminal plutôt qu'un double-clic : macOS empêche d'ouvrir par double-clic les scripts
 > téléchargés dans un ZIP.
 

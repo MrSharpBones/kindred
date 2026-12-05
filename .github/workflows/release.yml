@@ -1,0 +1,82 @@
+# Publishes a release when a version tag is pushed:
+#
+#   1. Update VERSION and add a section for the new version at the top of CHANGELOG.md.
+#   2. Merge that into main.
+#   3. git tag v1.2.3 && git push origin v1.2.3
+#
+# The release gets kindred.zip (Windows) and kindred.tar.gz (Mac, Linux), which the installers
+# download from https://github.com/MrSharpBones/kindred/releases/latest/download/, and its
+# notes come from CHANGELOG.md. On pull requests, the same files are built and checked, but
+# nothing is published.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['VERSION', 'CHANGELOG.md', '.gitattributes', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to create the release
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the version
+        id: v
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::VERSION isn't like 1.2.3: '$version'"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "::error::The tag is ${GITHUB_REF_NAME} but VERSION says $version. Update VERSION or tag v$version."; exit 1
+          fi
+          # The release notes: this version's section of CHANGELOG.md, without its heading.
+          awk -v v="$version" '
+            /^## / { on = (index($0, "## " v " ") == 1 || $0 == "## " v); next }
+            on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md has no section for $version (a heading like '## $version (date)')."; exit 1; }
+          cat >> notes.md <<'EOF'
+
+          ---
+
+          **New to Kindred?** The [download page](https://mrsharpbones.github.io/kindred/) has the one-line install for Windows, Mac and Linux. To install from a download instead, take **kindred.zip** below (Windows) or **kindred.tar.gz** (Mac, Linux), not "Source code", and follow the [install guide](https://github.com/MrSharpBones/kindred/blob/main/INSTALL.md) ([español](https://github.com/MrSharpBones/kindred/blob/main/INSTALL.es.md), [français](https://github.com/MrSharpBones/kindred/blob/main/INSTALL.fr.md)).
+
+          **Already have Kindred?** Run the install line again. It updates Kindred and keeps your conversations, memories and settings.
+          EOF
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Release notes:"; cat notes.md
+
+      - name: Build kindred.zip and kindred.tar.gz
+        run: |
+          prefix="kindred-${{ steps.v.outputs.version }}/"
+          git archive --format=zip --prefix="$prefix" -o kindred.zip HEAD
+          git archive --format=tar.gz --prefix="$prefix" -o kindred.tar.gz HEAD
+          ls -l kindred.zip kindred.tar.gz
+
+      - name: Check what's inside
+        run: |
+          prefix="kindred-${{ steps.v.outputs.version }}"
+          for f in VERSION install.ps1 install.sh 'Install Kindred.bat' 'Start Kindred.bat' start-kindred.sh server.py requirements.txt static/index.html assets/kindred.ico; do
+            unzip -l kindred.zip "$prefix/$f" > /dev/null || { echo "::error::kindred.zip is missing $f"; exit 1; }
+            tar -tzf kindred.tar.gz "$prefix/$f" > /dev/null || { echo "::error::kindred.tar.gz is missing $f"; exit 1; }
+          done
+          if unzip -l kindred.zip | grep -q "$prefix/.github/"; then echo "::error::.github shouldn't be in the release"; exit 1; fi
+          # Windows scripts need CRLF line endings; the shell scripts need LF and the exec bit.
+          unzip -p kindred.zip "$prefix/Install Kindred.bat" | head -n1 | grep -q $'\r$' || { echo "::error::Install Kindred.bat lost its CRLF line endings"; exit 1; }
+          tar -tvzf kindred.tar.gz "$prefix/install.sh" | grep -q '^-rwx' || { echo "::error::install.sh isn't executable"; exit 1; }
+          tar -xzf kindred.tar.gz -O "$prefix/install.sh" | head -n1 | grep -qv $'\r$' || { echo "::error::install.sh has CRLF line endings"; exit 1; }
+          echo "Everything's in place."
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" kindred.zip kindred.tar.gz \
+            --title "Kindred ${{ steps.v.outputs.version }}" --notes-file notes.md --verify-tag

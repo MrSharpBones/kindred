@@ -134,8 +134,8 @@ private, but it has limits worth knowing about:
 irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1 | iex
 ```
 
-Or download the ZIP from the green **Code** button, extract it, and double-click
-**Install Kindred.bat**.
+Or download [kindred.zip](https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.zip) from the [latest release](https://github.com/MrSharpBones/kindred/releases/latest), extract it, and
+double-click **Install Kindred.bat**.
 
 **On a Mac or Linux,** open Terminal, paste this line and press `Return`:
 

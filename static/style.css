@@ -307,3 +307,6 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 20px; }
 }
 .mictest.quiet .mt-msg, .mictest.silent .mt-msg, .mictest.blocked .mt-msg, .mictest.blockedSystem .mt-msg,
 .mictest.none .mt-msg, .mictest.busy .mt-msg, .mictest.failed .mt-msg { color: var(--ink); }
+
+/* the version number at the foot of the start screen */
+.version { font-size: 12px; color: var(--muted); text-align: center; margin: 6px 0 0; opacity: .8; }

@@ -72,8 +72,8 @@ Start menu.
 
 ## Install from a download
 
-1. On the [project page](https://github.com/MrSharpBones/kindred), click the green
-   **Code** button, then **Download ZIP**.
+1. Download [kindred.zip](https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.zip). It's the latest release; the
+   [Releases page](https://github.com/MrSharpBones/kindred/releases/latest) lists what's new in it.
 2. Find the ZIP in your Downloads folder. Right-click it and choose **Extract All…**.
    Pick a place you'll keep it, for example your Documents folder.
 3. Open the extracted folder and double-click **Install Kindred.bat**.
@@ -157,7 +157,8 @@ Double-click the **Kindred** icon on your desktop, or find Kindred in the Start 
 - **If you used the easy way:** run the same PowerShell line again. It downloads the
   latest Kindred over your old one. Your conversations, memories and settings are
   kept.
-- **If you downloaded the ZIP:** download and extract the new ZIP. Copy your `memories`
+- **If you downloaded the ZIP:** download and extract the new
+  [kindred.zip](https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.zip). Copy your `memories`
   and `sessions` folders (and `config.json`, if you made one) from the old folder into
   the new one. Then run **Install Kindred.bat** in the new folder.
 - **If you used git:** run `git pull`, then **Install Kindred.bat**.
@@ -281,9 +282,9 @@ curl -fsSL https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.s
 ```
 
 > As on Windows, you can [read install.sh](install.sh) before running it. To avoid
-> running it straight from the internet, download the ZIP from the
-> [project page](https://github.com/MrSharpBones/kindred), extract it, and in Terminal
-> run `bash install.sh` inside the extracted folder. On a Mac, use Terminal for this
+> running it straight from the internet, download [kindred.tar.gz](https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.tar.gz) from the
+> latest release, open it to extract it, and in Terminal run `bash install.sh` inside the
+> extracted folder. On a Mac, use Terminal for this
 > rather than double-clicking: macOS blocks scripts downloaded in a ZIP from opening
 > by double-click.
 
