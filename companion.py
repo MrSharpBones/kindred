@@ -64,7 +64,21 @@ def load() -> dict:
         changed = True
     if changed:
         save(data)
-    return {"enabled": bool(data.get("enabled")), "token": data["token"], "id": data["id"]}
+    return {"enabled": bool(data.get("enabled")), "token": data["token"], "id": data["id"],
+            # Keep the computer awake while the companion is on (on unless turned off).
+            "keep_awake": data.get("keep_awake", True) is not False,
+            # Serve a trusted Tailscale certificate on the ts.net name (off unless turned on).
+            "ts_cert": data.get("ts_cert") is True}
+
+
+def set_option(name: str, value: bool) -> dict:
+    """keep_awake or ts_cert, from the phone panel."""
+    if name not in ("keep_awake", "ts_cert"):
+        raise ValueError(name)
+    data = json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.exists() else {}
+    data[name] = bool(value)
+    save(data)
+    return load()
 
 
 def computer_name() -> str:
@@ -182,11 +196,13 @@ def key_pin() -> str:
     return digest.finalize().hex()
 
 
-def pair_url(ip: str, port: int) -> str:
+def pair_url(ip: str, port: int, alt: str = "") -> str:
     """The address the QR code holds. A phone's camera opens it in the browser (which
-    ignores kp and id); the app also reads the key pin and this computer's id."""
+    ignores the rest); the app also reads the key pin, this computer's id, and alt: its
+    Tailscale address, tried when the home address can't be reached."""
     settings = load()
-    return f"https://{ip}:{port}/?pair={settings['token']}&kp={key_pin()}&id={settings['id']}"
+    url = f"https://{ip}:{port}/?pair={settings['token']}&kp={key_pin()}&id={settings['id']}"
+    return url + (f"&alt={alt}" if alt else "")
 
 
 class Announcer:
