@@ -4,7 +4,7 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
-## 1.0.0 (2026-12-05)
+## 1.0.0 (2026-12-04)
 
 The first numbered release.
 
