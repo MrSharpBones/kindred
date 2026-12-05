@@ -4,6 +4,17 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
+## 1.1.2 (2026-12-05)
+
+Fixes for using Kindred on a phone.
+
+- **No more false "no sound" warning on phones.** Phones make a quiet room almost
+  silent, which Kindred took for a muted microphone as soon as a conversation started.
+  It now waits until you've had a chance to speak, and on a phone it points to the
+  browser's microphone permission instead of Windows settings.
+- **Messages are easier to read.** They no longer squeeze into a narrow bubble on top
+  of the microphone button: on phones they show under the tabs.
+
 ## 1.1.1 (2026-12-05)
 
 Small fixes after 1.1.0.
