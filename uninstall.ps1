@@ -5,7 +5,7 @@
     - the desktop and Start-menu shortcuts
     - Kindred's private Python environment (.venv)
   It asks before removing:
-    - your conversations, memories and settings (sessions\, memories\, logs\, config.json)
+    - your conversations, memories and settings (sessions\, memories\, logs\, config.json, companion\)
     - the speech-recognition model it downloaded
     - the Kindred folder itself, if the one-line installer put it in %LOCALAPPDATA%\Kindred
 
@@ -27,6 +27,17 @@ function Ask($question) {
 }
 function Ok($text)   { Write-Host "   OK  $text" -ForegroundColor Green }
 function Info($text) { Write-Host "       $text" -ForegroundColor Gray }
+function Warn($text) { Write-Host "   !!  $text" -ForegroundColor Yellow }
+
+# Removes a file or folder, trying again for a few seconds if something (such as
+# Windows search indexing a new shortcut) still has it open. If it stays locked,
+# says so and carries on, so the rest of Kindred is still removed.
+function Remove-Retry($path, $done) {
+    for ($i = 1; $i -le 5; $i++) {
+        try { Remove-Item $path -Recurse -Force -ErrorAction Stop; Ok $done; return }
+        catch { if ($i -lt 5) { Start-Sleep -Seconds 1 } else { Warn "Couldn't remove $path ($($_.Exception.Message)). Delete it by hand later." } }
+    }
+}
 
 Write-Host ''
 Write-Host '  Kindred uninstaller' -ForegroundColor White
@@ -48,20 +59,20 @@ Start-Sleep -Seconds 1
 $sh = New-Object -ComObject WScript.Shell
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kindred.lnk'
 if ((Test-Path $desk) -and ($sh.CreateShortcut($desk).TargetPath -like "$App\*")) {
-    Remove-Item $desk -Force; Ok 'Removed the desktop shortcut'
+    Remove-Retry $desk 'Removed the desktop shortcut'
 }
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kindred'
 $menuLnk = Join-Path $menu 'Kindred.lnk'
 if ((Test-Path $menuLnk) -and ($sh.CreateShortcut($menuLnk).TargetPath -like "$App\*")) {
-    Remove-Item $menu -Recurse -Force; Ok 'Removed the Start-menu entry'
+    Remove-Retry $menu 'Removed the Start-menu entry'
 }
 
 $venv = Join-Path $App '.venv'
-if (Test-Path $venv) { Remove-Item $venv -Recurse -Force; Ok 'Removed the Python environment' }
+if (Test-Path $venv) { Remove-Retry $venv 'Removed the Python environment' }
 Get-ChildItem $App -Recurse -Directory -Filter __pycache__ -ErrorAction SilentlyContinue |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
-$mine = @('sessions', 'memories', 'logs', 'config.json') | ForEach-Object { Join-Path $App $_ } |
+$mine = @('sessions', 'memories', 'logs', 'config.json', 'companion') | ForEach-Object { Join-Path $App $_ } |
     Where-Object { Test-Path $_ }
 if ($mine) {
     Write-Host ''

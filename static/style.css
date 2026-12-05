@@ -311,9 +311,15 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 20px; }
 .mictest.none .mt-msg, .mictest.busy .mt-msg, .mictest.failed .mt-msg { color: var(--ink); }
 
 /* the version number at the foot of the start screen */
-.foot-row { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; }
-.version { font-size: 12px; color: var(--muted); opacity: .8; }
-.phone-btn { border: 0; background: transparent; color: var(--teal); font-size: 13px; text-decoration: underline; padding: 2px 4px; }
+.version { font-size: 12px; color: var(--muted); text-align: center; margin: 6px 0 0; opacity: .8; }
+/* the status lights, with the phone companion's button opposite them */
+.foot-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 10px; }
+.setup-foot .foot-top .status-list { margin: 0; }
+.phone-btn {
+  border: 1.5px solid var(--teal); background: var(--teal-soft); color: var(--teal); border-radius: 999px;
+  padding: 7px 16px; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.phone-btn:hover { background: var(--teal); color: #fff; }
 
 /* the phone companion panel */
 .phone-switch { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; font-weight: 600; }
