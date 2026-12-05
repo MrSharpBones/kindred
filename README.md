@@ -12,7 +12,41 @@ and a small library that loads in the page (see [Privacy](#privacy)).
 
 ![A conversation in Spanish with Elena. Her replies and the learner's messages are on the left; on the right, the corrections panel shows each sentence corrected, with a short explanation in English.](docs/images/conversation.png)
 
-**[Download page](https://mrsharpbones.github.io/kindred/)** · [Install it](#install) · [What to expect](#what-to-expect) · [Known limitations](#known-limitations) · [Full install guide](INSTALL.md) ([es](INSTALL.es.md), [fr](INSTALL.fr.md))
+## Get Kindred
+
+**You don't need a GitHub account, and you don't need to know how GitHub works.**
+Skip the green **Code** button. The easiest way is the
+**[download page](https://mrsharpbones.github.io/kindred/)**, which walks you through it.
+Or do it from here, in two steps:
+
+**On Windows:**
+
+1. Open the **Start** menu, type `PowerShell` and press `Enter`.
+2. Paste this line into the blue window and press `Enter`:
+
+   ```powershell
+   irm https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.ps1 | iex
+   ```
+
+**On a Mac:**
+
+1. Press `⌘ Cmd` + `Space`, type `Terminal` and press `Return`.
+2. Paste this line and press `Return`:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/MrSharpBones/kindred/main/install.sh | bash
+   ```
+
+**On Linux,** paste the same line into a terminal.
+
+The installer sets up everything else for you, then puts a **Kindred** icon on your
+desktop. It's a large download (about 6 GB), so it can take a while. If anything goes
+wrong, see the [full install guide](INSTALL.md).
+
+¿Hablas español? Lee la [guía de instalación en español](INSTALL.es.md). ·
+Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.md).
+
+[What it does](#what-it-does) · [What to expect](#what-to-expect) · [Known limitations](#known-limitations) · [Install in detail](#install) · [What's new](CHANGELOG.md)
 
 ## What it does
 
