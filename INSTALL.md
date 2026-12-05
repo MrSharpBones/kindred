@@ -138,8 +138,9 @@ Double-click the **Kindred** icon on your desktop, or find Kindred in the Start 
    closing it closes Kindred.** You can minimise it.
 2. The app opens in its own window. The first time, it takes about a minute to load the
    model.
-3. On the start screen, choose your own language and the one you want to practise.
-   Then pick someone to talk to, a level and a topic, and press **Start**.
+3. On the start screen, check **Your language**: Kindred fills it in from your
+   computer's language, and explains your mistakes in it. Choose the language you want
+   to practise, someone to talk to, a level and a topic, and press **Start**.
 4. Allow the microphone when your browser asks.
 5. Talk. When you pause, they answer.
 

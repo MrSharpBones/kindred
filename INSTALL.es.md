@@ -148,9 +148,9 @@ Haz doble clic en el icono de **Kindred** de tu escritorio, o búscalo en el men
    si la cierras, se cierra Kindred.** Puedes minimizarla.
 2. La aplicación se abre en su propia ventana. La primera vez tarda un minuto más o
    menos en cargar el modelo.
-3. La primera vez, la pantalla de inicio está en inglés. En **Your language** ("tu
-   idioma"), elige **Español**: la aplicación pasa al español. Si practicas inglés o
-   francés, verás las correcciones y explicaciones en español.
+3. Si tu computadora está en español, la aplicación se abre en español. Si no, en
+   **Your language** ("tu idioma"), elige **Español** y la aplicación pasa al español.
+   Si practicas inglés o francés, verás las correcciones y explicaciones en español.
 4. Elige el idioma que quieres practicar, alguien con quien hablar, tu nivel y un tema,
    y pulsa **Empezar**.
 5. Permite el micrófono cuando el navegador lo pida.

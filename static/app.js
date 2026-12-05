@@ -1040,10 +1040,27 @@ async function forgetPerson(id) {
   loadPeople();
 }
 
+// First launch: take "your language" from the browser (which follows the system's
+// language), so the app opens in it. If that's also the default language to practise,
+// start with someone who speaks another one, English if you're not an English speaker.
+function firstLaunchLanguages(d) {
+  const codes = S.opts.native.map(n => n.code);
+  const prefs = navigator.languages?.length ? navigator.languages : [navigator.language || ''];
+  const native = prefs.map(l => l.toLowerCase().split('-')[0]).find(c => codes.includes(c));
+  if (!native) return;
+  S.settings.native = native;
+  if (S.settings.character || native !== d.lang) return;
+  const other = S.opts.languages.map(l => l.code).filter(c => c !== native);
+  const lang = other.includes('en') ? 'en' : other[0];
+  const id = langInfo(lang)?.default_character;
+  if (id && S.chars.some(c => c.id === id)) { S.settings.character = id; S.settings.lang = lang; }
+}
+
 async function loadOptions() {
   S.opts = await api('/api/options');
   S.chars = (S.opts.characters || []).map(c => ({ ...c, memory: { conversations: 0 } }));
   const d = S.opts.defaults;
+  if (!S.settings.native) firstLaunchLanguages(d);
   S.settings.character ||= d.character;
   S.settings.lang = S.chars.find(c => c.id === S.settings.character)?.lang || S.settings.lang || d.lang;
   S.settings.native ||= d.native;

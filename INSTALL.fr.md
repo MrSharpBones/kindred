@@ -155,9 +155,10 @@ Démarrer.
    que tu parles ; si tu la fermes, Kindred se ferme.** Tu peux la réduire.
 2. L'application s'ouvre dans sa propre fenêtre. La première fois, elle met environ une
    minute à charger le modèle.
-3. La première fois, l'écran d'accueil est en anglais. Dans **Your language** (« ta
-   langue »), choisis **Français** : l'application passe en français. Si tu pratiques
-   l'anglais ou l'espagnol, tu verras les corrections et les explications en français.
+3. Si ton ordinateur est en français, l'application s'ouvre en français. Sinon, dans
+   **Your language** (« ta langue »), choisis **Français** et l'application passe en
+   français. Si tu pratiques l'anglais ou l'espagnol, tu verras les corrections et les
+   explications en français.
 4. Choisis la langue que tu veux pratiquer, quelqu'un à qui parler, ton niveau et un
    sujet, puis appuie sur **Commencer**.
 5. Autorise le micro quand le navigateur le demande.
