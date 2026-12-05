@@ -136,7 +136,9 @@ def ensure_cert(ip: str | None) -> tuple[Path, Path]:
 
 def qr_svg(text: str) -> str:
     import segno
-    return segno.make(text, error="m").svg_inline(scale=6, border=2, dark="#2b2118", light="#ffffff")
+    # No fixed size (omitsize gives a viewBox instead), so the page can scale it
+    # without cutting off its edges. A 4-module quiet zone is what scanners expect.
+    return segno.make(text, error="m").svg_inline(omitsize=True, border=4, dark="#000000", light="#ffffff")
 
 
 # Shown to a phone that reaches Kindred without having paired.
