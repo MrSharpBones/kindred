@@ -12,7 +12,7 @@ and a small library that loads in the page (see [Privacy](#privacy)).
 
 ![A conversation in Spanish with Elena. Her replies and the learner's messages are on the left; on the right, the corrections panel shows each sentence corrected, with a short explanation in English.](docs/images/conversation.png)
 
-**[Install it](#install)** · [What to expect](#what-to-expect) · [Known limitations](#known-limitations) · [Full install guide](INSTALL.md)
+**[Download page](https://mrsharpbones.github.io/kindred/)** · [Install it](#install) · [What to expect](#what-to-expect) · [Known limitations](#known-limitations) · [Full install guide](INSTALL.md)
 
 ## What it does
 
