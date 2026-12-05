@@ -400,7 +400,14 @@ function handleAudio(audio) {
   S.pending++;
   refresh();
   const request = fetch('/api/transcribe?lang=' + encodeURIComponent(target()), { method: 'POST', body: audio })
-    .then(async r => { if (!r.ok) throw new Error((await r.text()) || r.statusText); return r.json(); });
+    .then(async r => {
+      if (!r.ok) {
+        let msg = r.statusText;
+        try { msg = (await r.json()).detail || msg; } catch { /* not json */ }
+        throw new Error(msg);
+      }
+      return r.json();
+    });
   request.catch(() => {});
   S.chain = S.chain.then(async () => {
     let text = '';

@@ -4,6 +4,26 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
+## Unreleased
+
+Kindred recovers from more kinds of trouble on its own.
+
+- **A stuck model is noticed and reloaded.** If the model stops answering without
+  closing, a reply used to hang for up to ten minutes. Now, if a reply doesn't start
+  within two minutes or stops partway for 45 seconds, Kindred reloads the model and
+  answers once it's back.
+- **Everything recovers, not just replies.** Corrections, translations, the review
+  and memories also bring the model back when it has closed or got stuck, and say
+  to try again in a minute instead of showing an error.
+- **Speech recognition recovers.** If Whisper fails (say, the graphics driver
+  resets), it's reloaded straight away; if it fails again within ten minutes, it
+  moves to the processor. If it can't load at all, Kindred tries again every five
+  minutes.
+- **The voice retries once.** A dropped connection to the voice service no longer
+  skips a sentence.
+- **A log to look at after a crash.** `logs/server.log` records when the model and
+  speech recognition start, fail and recover. It never holds what anyone said.
+
 ## 1.1.2 (2026-12-05)
 
 Fixes for using Kindred on a phone.
