@@ -30,6 +30,8 @@ try {
     foreach ($lang in 'es', 'en', 'fr') {
         if (-not ($opts.languages | Where-Object { $_.code -eq $lang })) { Write-Host "Language $lang missing from /api/options"; exit 1 }
     }
+    $want = (Get-Content (Join-Path $App 'VERSION') -TotalCount 1).Trim()
+    if ($opts.app_version -ne $want) { Write-Host "/api/options reports version '$($opts.app_version)', not $want"; exit 1 }
     if (Select-String -Path $log, $err -Pattern 'Traceback|Exception in ASGI' -Quiet) {
         Write-Host "Errors in Kindred's log:"; Show-Log; exit 1
     }

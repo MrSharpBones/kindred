@@ -4,3 +4,5 @@
 *.ps1 -text
 # Shell scripts must have LF line endings, or bash fails on macOS and Linux.
 *.sh text eol=lf
+# Left out of release downloads (kindred.zip, kindred.tar.gz): only needed on GitHub.
+.github export-ignore

@@ -51,6 +51,13 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: version
+    attributes:
+      label: Kindred version
+      description: The installer prints "Kindred version ..." soon after you tell it to go ahead. Leave it empty if it did not get that far.
+      placeholder: e.g. 1.0.0
+
   - type: textarea
     id: dry-run
     attributes:

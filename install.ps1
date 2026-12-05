@@ -25,8 +25,10 @@
     -DryRun         only check and report what would be done; change nothing
     -NoLaunch       don't offer to start Kindred at the end
 
+  The one-liner installs the latest release (kindred.zip from the project's Releases page).
+
   Environment: KINDRED_HOME (where the one-liner installs), KINDRED_SOURCE_URL (the .zip to
-  download Kindred from).
+  download Kindred from, instead of the latest release).
 #>
 param(
     [switch]$Yes,
@@ -44,7 +46,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is far faster without the progress bar
 
-$RepoZip   = if ($env:KINDRED_SOURCE_URL) { $env:KINDRED_SOURCE_URL } else { 'https://github.com/MrSharpBones/kindred/archive/refs/heads/main.zip' }
+$ReleaseZip = 'https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.zip'
+$MainZip    = 'https://github.com/MrSharpBones/kindred/archive/refs/heads/main.zip'   # if there's no release yet
+$RepoZip   = if ($env:KINDRED_SOURCE_URL) { $env:KINDRED_SOURCE_URL } else { $ReleaseZip }
 $WebHome   = if ($env:KINDRED_HOME) { $env:KINDRED_HOME } else { Join-Path $env:LOCALAPPDATA 'Kindred' }
 $MinPy     = [version]'3.11'
 $MaxPy     = [version]'3.14'                # exclusive: the speech packages don't support 3.14 yet
@@ -289,7 +293,14 @@ try {
         New-Item -ItemType Directory $tmp | Out-Null
         try {
             $zip = Join-Path $tmp 'kindred.zip'
-            Invoke-WebRequest -Uri $RepoZip -OutFile $zip -UseBasicParsing
+            try { Invoke-WebRequest -Uri $RepoZip -OutFile $zip -UseBasicParsing }
+            catch {
+                $code = 0
+                if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+                if ($RepoZip -ne $ReleaseZip -or $code -ne 404) { throw }
+                Info 'No release has been published yet, so this installs the latest code instead.'
+                Invoke-WebRequest -Uri $MainZip -OutFile $zip -UseBasicParsing
+            }
             Expand-Archive $zip -DestinationPath $tmp -Force
             $src = Get-ChildItem $tmp -Directory | Select-Object -First 1
             New-Item -ItemType Directory $App -Force | Out-Null
@@ -299,6 +310,8 @@ try {
         } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
         Ok "Kindred is in $App"
     }
+    $verFile = Join-Path $App 'VERSION'
+    if (Test-Path $verFile) { Ok "Kindred version $((Get-Content $verFile -TotalCount 1).Trim())" }
     # Files from a downloaded zip are marked as "from the internet"; clear that so the launcher
     # doesn't show a security prompt every time.
     Get-ChildItem $App -Recurse -File -Include *.bat, *.ps1 -ErrorAction SilentlyContinue |

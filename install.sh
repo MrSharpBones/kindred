@@ -27,12 +27,16 @@
 #   --no-shortcuts   don't add Kindred to Applications or the apps menu
 #   --no-launch      don't offer to start Kindred at the end
 #
+# The one-liner installs the latest release (kindred.tar.gz from the project's Releases page).
+#
 # Environment: KINDRED_HOME (where the one-liner installs), KINDRED_SOURCE_URL (the .tar.gz
-# to download Kindred from).
+# to download Kindred from, instead of the latest release).
 
 set -euo pipefail
 
-SOURCE_URL="${KINDRED_SOURCE_URL:-https://github.com/MrSharpBones/kindred/archive/refs/heads/main.tar.gz}"
+RELEASE_URL="https://github.com/MrSharpBones/kindred/releases/latest/download/kindred.tar.gz"
+MAIN_URL="https://github.com/MrSharpBones/kindred/archive/refs/heads/main.tar.gz"   # if there's no release yet
+SOURCE_URL="${KINDRED_SOURCE_URL:-$RELEASE_URL}"
 PY_VERSION="3.12"
 NEED_GB=10
 
@@ -311,7 +315,16 @@ main() {
     if [ "$from_web" = 1 ]; then
         step 'Downloading Kindred'
         local tmp; tmp="$(mktemp -d)"
-        download "$SOURCE_URL" "$tmp/kindred.tar.gz" || { rm -rf "$tmp"; fail "Couldn't download Kindred from $SOURCE_URL. Check your internet connection."; }
+        if ! download "$SOURCE_URL" "$tmp/kindred.tar.gz"; then
+            # Before the first release is published, the latest-release link doesn't exist yet.
+            if [ "$SOURCE_URL" = "$RELEASE_URL" ] && have curl                && [ "$(curl -sL -o /dev/null -w '%{http_code}' "$RELEASE_URL")" = 404 ]; then
+                info 'No release has been published yet, so this installs the latest code instead.'
+                SOURCE_URL="$MAIN_URL"
+                download "$SOURCE_URL" "$tmp/kindred.tar.gz" || { rm -rf "$tmp"; fail "Couldn't download Kindred from $SOURCE_URL. Check your internet connection."; }
+            else
+                rm -rf "$tmp"; fail "Couldn't download Kindred from $SOURCE_URL. Check your internet connection."
+            fi
+        fi
         tar -xzf "$tmp/kindred.tar.gz" -C "$tmp"
         local src; src="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -n1)"
         mkdir -p "$APP"
@@ -321,6 +334,7 @@ main() {
         rm -rf "$tmp"
         ok "Kindred is in $APP"
     fi
+    [ -f "$APP/VERSION" ] && ok "Kindred version $(head -n1 "$APP/VERSION" | tr -d '[:space:]')"
     chmod +x "$APP/install.sh" "$APP/uninstall.sh" "$APP/start-kindred.sh" 2>/dev/null || true
     if [ -f "$APP/config.json" ]; then
         # Now that Kindred's files are here, re-read the settings properly.

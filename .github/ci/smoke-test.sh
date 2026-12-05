@@ -26,6 +26,8 @@ opts="$(curl -fsS http://127.0.0.1:8765/api/options)"
 for lang in '"es"' '"en"' '"fr"'; do
     echo "$opts" | grep -q "$lang" || { echo "Language $lang missing from /api/options"; exit 1; }
 done
+want="$(tr -d '[:space:]' < VERSION)"
+echo "$opts" | grep -q "\"app_version\":\"$want\"" || { echo "/api/options doesn't report version $want"; exit 1; }
 if grep -E 'Traceback|Exception in ASGI' "$RUNNER_TEMP/kindred.log"; then
     echo "Errors in Kindred's log:"; cat "$RUNNER_TEMP/kindred.log"; exit 1
 fi
