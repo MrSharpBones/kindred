@@ -1,8 +1,8 @@
 # Kindred for Android: plan
 
-Status: proposal, waiting for a go-ahead. Nothing here is built yet.
-Builds on the phone companion in PR #2 (`companion-app` branch: `companion.py` and the
-"Companion app" section of `server.py`).
+Status: approved 5 Dec 2026, with distribution through GitHub Releases. The first build is
+in progress (see "Built so far" at the end). It builds on the phone companion from PR #2
+(`companion.py` and the "Companion app" section of `server.py`).
 
 ## Goal
 
@@ -193,3 +193,22 @@ services scanner unless a fallback scanner is added.)
 - **Developer verification** (see Distribution) could add a step for learners from 2027
   unless the developer registers.
 - **IP changes:** solved by pinning the key and rediscovering. It needs a test.
+
+## Built so far (first build)
+
+- **Server:** `companion.py` keeps one key across certificate renewals and adds
+  `key_pin()`, `pair_url()` (the QR code now carries `kp` and `id`) and `Announcer`, which
+  announces `_kindred._tcp` with `zeroconf` on the home network's interface only, re-checking
+  the address every 30 s. `server.py` adds `GET /api/companion/hello` (open to unpaired
+  phones) and `in_app` in `/api/options`. Checked on the user's PC: the pin is the same
+  after the certificate is remade for a new address, and the announcement resolves.
+- **App:** `android/` is one Kotlin activity with no AndroidX. It has the four screens,
+  NsdManager discovery, Google's code scanner, a WebView that proceeds only on the pinned
+  key, microphone hand-off, keep-screen-on, and English, Spanish and French strings.
+  Its version is in `android/VERSION`.
+- **CI:** `.github/workflows/android.yml` builds `kindred-debug.apk` on every change under
+  `android/`, and a signed release on an `android-vX.Y.Z` tag (`--latest=false`, so the
+  installers' `releases/latest` stays on Kindred itself).
+- **Not yet:** the 6-digit pairing code (the QR covers pairing, and has the
+  advantage of carrying the pin), the "Get the Android app" line on the pairing page (after
+  a first release exists), an in-app update notice, and the release keystore secrets.

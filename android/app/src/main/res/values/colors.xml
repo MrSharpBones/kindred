@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same colours as the Kindred page. -->
+    <color name="bg">#F7F3EC</color>
+    <color name="ink">#2B2118</color>
+    <color name="muted">#6B5A4A</color>
+    <color name="accent">#B8361A</color>
+</resources>

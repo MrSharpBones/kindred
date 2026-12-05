@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finding_title">Recherche de Kindred</string>
+    <string name="finding_message">Recherche de ton ordinateur sur ce réseau wifi…</string>
+    <string name="pair_title">Connecte-toi à ton ordinateur</string>
+    <string name="pair_message">Sur ton ordinateur, ouvre Kindred, choisis « Utiliser sur ton téléphone » et active « Compagnon sur le téléphone ». Puis scanne le code affiché.</string>
+    <string name="pair_scan">Scanner le code</string>
+    <string name="pair_old_code">Ce code vient d’une ancienne version de Kindred. Mets Kindred à jour sur ton ordinateur, puis scanne à nouveau.</string>
+    <string name="pair_not_kindred">Ce n’est pas un code Kindred. Scanne le code du panneau « Utiliser sur ton téléphone » de Kindred.</string>
+    <string name="pair_unpaired">Ce téléphone a été déconnecté de ton ordinateur. Scanne à nouveau le code pour le reconnecter.</string>
+    <string name="scanner_missing">Le scanner de codes n’est pas encore disponible. Vérifie que les services Google Play sont à jour, puis réessaie.</string>
+    <string name="cant_title">Ordinateur introuvable</string>
+    <string name="cant_message">Vérifie que :\n• Kindred est ouvert sur ton ordinateur\n• dans « Utiliser sur ton téléphone », « Compagnon sur le téléphone » est activé\n• ce téléphone est sur le même wifi que l’ordinateur (pas un réseau invité ni les données mobiles)\n• Windows a laissé passer Kindred dans son pare-feu sur les réseaux privés</string>
+    <string name="try_again">Réessayer</string>
+    <string name="scan_again">Scanner à nouveau le code</string>
+    <string name="enter_address">Saisir l’adresse</string>
+    <string name="forget">Oublier cet ordinateur</string>
+    <string name="forget_ask">Oublier cet ordinateur ? Pour l’utiliser à nouveau, tu scanneras son code.</string>
+    <string name="address_title">Adresse de Kindred</string>
+    <string name="address_message">Elle est sous le code dans « Utiliser sur ton téléphone », sur ton ordinateur.</string>
+    <string name="mic_denied">Kindred a besoin du micro pour t’entendre. Tu peux l’autoriser dans les réglages du téléphone, sous Applications → Kindred → Autorisations.</string>
+</resources>
