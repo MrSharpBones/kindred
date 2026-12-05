@@ -34,6 +34,7 @@ button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
 .hidden { display: none !important; }
+.tabs { display: none; }  /* phones only */
 kbd { font: 12px ui-monospace, monospace; background: #fff; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
 
 /* ── Header ─────────────────────────────────────────── */
@@ -329,14 +330,25 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 20px; }
 /* ── Phones (the companion app) ───────────────────────── */
 @media (max-width: 600px) {
   html, body { height: 100dvh; }  /* the visible height, between the browser's bars */
-  .top { padding: 8px 12px; gap: 8px; }
-  .brand { gap: 8px; min-width: 0; }
+  body { grid-template-rows: auto auto 1fr auto; }
+  /* the header's buttons get their own row, under the name */
+  .top { padding: 8px 12px; gap: 6px 8px; flex-wrap: wrap; }
+  .brand { gap: 8px; min-width: 0; flex: 1 1 100%; }
+  .brand > div:last-child { min-width: 0; }
   .avatar { width: 34px; height: 34px; font-size: 15px; flex: none; }
   .name { font-size: 16px; }
   .sub { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .top-actions { gap: 6px; }
+  .top-actions { gap: 6px; flex: 1 1 100%; justify-content: flex-start; }
   .ghost { padding: 4px 10px; font-size: 13px; }
-  .layout { grid-template-rows: 1fr 30%; }
+  .layout { grid-template-rows: 1fr; }
+  .side { display: none; border-top: 0; }
+  body.tab-corr .chat { display: none; }
+  body.tab-corr .side { display: flex; }
+  .tabs { display: flex; gap: 6px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 10px; font-size: 14px; }
+  .tabs button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tabs .count { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px;
+    background: var(--accent); color: #fff; font-size: 12px; line-height: 18px; }
   .messages { padding: 14px 12px; }
   .typebar { padding: 8px 12px 10px; }
   .side-head { padding: 10px 12px 6px; }

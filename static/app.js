@@ -712,6 +712,20 @@ function sayOnce(text, rate = '-20%') {
 
 // ── Corrections ──────────────────────────────────────────────────────────────
 
+// Phones show the conversation and the corrections as two tabs. The Corrections tab
+// counts new mistakes you haven't looked at yet.
+const onPhoneLayout = matchMedia('(max-width: 600px)');
+function showTab(tab) {
+  document.body.classList.toggle('tab-corr', tab === 'corr');
+  $$('#tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if (tab === 'corr') setUnseen(0);
+}
+function setUnseen(n) {
+  S.unseen = n;
+  $('#corrCount').textContent = n;
+  $('#corrCount').classList.toggle('hidden', !n);
+}
+
 
 function requestCorrection(text, context, bubble) {
   const c = { id: 'c' + Math.random().toString(36).slice(2, 10), original: text, status: 'pending', corrected: '', explanation: '' };
@@ -732,6 +746,7 @@ function requestCorrection(text, context, bubble) {
     }
     catch (e) { c.status = 'failed'; c.explanation = e.message; }
     drawCard(card, c);
+    if ((c.status === 'error' || c.status === 'natural') && !document.body.classList.contains('tab-corr')) setUnseen((S.unseen || 0) + 1);
     bubble.classList.add('mark-' + c.status);
     if (['error', 'natural', 'correct'].includes(c.status)) {
       const m = document.createElement('span');
@@ -796,6 +811,8 @@ async function startConversation() {
   S.corrPromises = [];
   $('#messages').innerHTML = '';
   $('#corrections').innerHTML = `<p class="empty">${esc(t('corrEmpty'))}</p>`;
+  showTab('chat');
+  setUnseen(0);
   $('#topicLabel').textContent = topicText();
   setHeader();
   S.started = true;
@@ -1213,6 +1230,7 @@ $('#btnNew').onclick = openSetup;
 $('#btnReview').onclick = finishAndReview;
 $('#btnHistory').onclick = openHistory;
 $('#btnPhone').onclick = openPhone;
+$('#tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); };
 $('#orb').onclick = orbClick;
 $('#modalClose').onclick = closeModal;
 
@@ -1264,6 +1282,7 @@ $('#messages').addEventListener('click', e => {
   if (user?.dataset.cid) {
     const card = document.getElementById(user.dataset.cid);
     if (card) {
+      if (onPhoneLayout.matches) showTab('corr');
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       card.classList.add('flash');
       setTimeout(() => card.classList.remove('flash'), 1200);

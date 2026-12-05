@@ -30,6 +30,12 @@
   </div>
 </header>
 
+<!-- On phones, the conversation and the corrections are two tabs -->
+<nav class="tabs" id="tabs">
+  <button type="button" class="on" data-tab="chat" data-i18n="tabChat"></button>
+  <button type="button" data-tab="corr"><span data-i18n="corrections"></span><span class="count hidden" id="corrCount"></span></button>
+</nav>
+
 <main class="layout">
   <section class="chat">
     <div class="messages" id="messages"></div>
