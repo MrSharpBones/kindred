@@ -14,6 +14,7 @@
   },
   "student_gender": "masculino",
   "port": 8765,
+  "phone_port": 8766,
   "open_browser": true,
   "app_window": true
 }

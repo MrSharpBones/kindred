@@ -4,6 +4,15 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
+## Not released yet
+
+- **Phone companion.** Talk to Kindred from your phone, Android or iPhone, anywhere at
+  home, while your computer does the work. Turn it on with **Use on your phone** on the
+  start screen and scan the QR code. Only phones that scanned it can connect. See
+  [Using Kindred on your phone](INSTALL.md#using-kindred-on-your-phone).
+- **Fits on a phone screen.** The conversation and the start screen now fit narrow
+  screens.
+
 ## 1.0.0 (2026-12-04)
 
 The first numbered release.

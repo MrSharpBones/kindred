@@ -27,6 +27,7 @@ body {
   background: var(--bg);
   display: grid;
   grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);  /* wide content can't stretch the page */
   overflow: hidden;
 }
 button, select, input { font: inherit; color: inherit; }
@@ -309,4 +310,49 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 20px; }
 .mictest.none .mt-msg, .mictest.busy .mt-msg, .mictest.failed .mt-msg { color: var(--ink); }
 
 /* the version number at the foot of the start screen */
-.version { font-size: 12px; color: var(--muted); text-align: center; margin: 6px 0 0; opacity: .8; }
+.foot-row { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; }
+.version { font-size: 12px; color: var(--muted); opacity: .8; }
+.phone-btn { border: 0; background: transparent; color: var(--teal); font-size: 13px; text-decoration: underline; padding: 2px 4px; }
+
+/* the phone companion panel */
+.phone-switch { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; font-weight: 600; }
+.phone-switch input { width: 20px; height: 20px; accent-color: var(--accent); }
+.phone-pair { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; margin: 14px 0; }
+.phone-pair .qr { flex: none; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; line-height: 0; }
+.phone-pair .qr svg { width: 200px; height: 200px; }
+.phone-pair ol { flex: 1 1 280px; margin: 0; padding-left: 20px; }
+.phone-pair li { margin: 0 0 8px; }
+.phone-warn { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 12px; padding: 10px 14px; }
+.modal .phone-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 14px; }
+.phone-addr { font: 13px ui-monospace, monospace; color: var(--muted); }
+
+/* ── Phones (the companion app) ───────────────────────── */
+@media (max-width: 600px) {
+  html, body { height: 100dvh; }  /* the visible height, between the browser's bars */
+  .top { padding: 8px 12px; gap: 8px; }
+  .brand { gap: 8px; min-width: 0; }
+  .avatar { width: 34px; height: 34px; font-size: 15px; flex: none; }
+  .name { font-size: 16px; }
+  .sub { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-actions { gap: 6px; }
+  .ghost { padding: 4px 10px; font-size: 13px; }
+  .layout { grid-template-rows: 1fr 30%; }
+  .messages { padding: 14px 12px; }
+  .typebar { padding: 8px 12px 10px; }
+  .side-head { padding: 10px 12px 6px; }
+  .dock { gap: 12px; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .dock { grid-template-columns: minmax(0, 1fr) auto; }
+  .dock-side { min-width: 0; }
+  .dock-side label { min-width: 0; }
+  .dock-side select, .dock-side select#mic { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+  .overlay { padding: 8px; }
+  .setup { padding: 18px 16px 0; max-height: 96dvh; }
+  .setup h1 { font-size: 22px; }
+  .setup-foot { margin: 14px -16px 0; padding: 10px 16px 12px; }
+  .setup-foot .hint { display: none; }  /* keyboard shortcuts */
+  .you label { flex: 1 1 100%; justify-content: space-between; }
+  .you input { width: auto; flex: 1; max-width: 220px; }
+  .modal { padding: 22px 18px; max-height: 94dvh; }
+  .phone-pair .qr svg { width: 160px; height: 160px; }
+}
+

@@ -7,6 +7,9 @@ sessions/
 logs/
 *.forgotten.json
 
+# The phone companion's pairing secret and certificate key
+companion/
+
 # Audio and model files from the old prototype (not used by the app)
 response.mp3
 response.wav
