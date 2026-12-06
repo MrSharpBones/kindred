@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var current: Paired? = null // the computer the WebView is showing
     private var pendingMic: PermissionRequest? = null
     private var attempt = 0 // bumped on every screen change, so stale callbacks do nothing
+    private var onCantFind = false // retried when the app comes back to the front
     private var freshPage = false // Back shouldn't return to the blank page shown before it
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,15 +88,19 @@ class MainActivity : Activity() {
         find(p)
     }
 
-    /** The last address that worked first, then a search of the Wi-Fi. */
+    /**
+     * The last home address that worked first. Then, at the same time, a search of the
+     * Wi-Fi (mDNS) and the computer's Tailscale address, for when the phone is away from
+     * home: mDNS doesn't cross Tailscale, but the address does.
+     */
     private fun find(p: Paired) {
         val my = newScreen()
         showFinding()
         io.execute {
-            val ok = Net.hello(p.host, p.port, p.pin)?.id == p.id
+            val ok = reach(p, p.host)
             main.post {
                 if (my != attempt) return@post
-                if (ok) openConversation(p) else search(p, my)
+                if (ok) openConversation(p, p.host) else search(p, my)
             }
         }
     }
@@ -105,12 +110,12 @@ class MainActivity : Activity() {
         val f = Finder(this) { host, port, id ->
             if (id == p.id && my == attempt) {
                 io.execute {
-                    val ok = Net.hello(host, port, p.pin)?.id == p.id
+                    val moved = p.copy(host = host, port = port)
+                    val ok = reach(moved, host)
                     main.post {
                         if (ok && my == attempt) {
-                            val moved = p.copy(host = host, port = port)
-                            store.save(moved)
-                            openConversation(moved)
+                            store.save(moved.copy(alt = store.paired?.alt ?: moved.alt))
+                            openConversation(moved, host)
                         }
                     }
                 }
@@ -118,7 +123,55 @@ class MainActivity : Activity() {
         }
         finder = f
         f.start()
+        tryAlt(p, my)
         main.postDelayed({ if (my == attempt) showCantFind() }, SEARCH_MS)
+    }
+
+    private fun tryAlt(p: Paired, my: Int) {
+        if (p.alt.isEmpty()) return
+        io.execute {
+            val ok = reach(p, p.alt)
+            main.post { if (ok && my == attempt) openConversation(p, p.alt) }
+        }
+    }
+
+    /**
+     * Whether the paired computer answers at this address (blocking: off the main thread).
+     * Its answer also carries its current Tailscale address, which is remembered.
+     */
+    private fun reach(p: Paired, host: String): Boolean {
+        val hello = Net.hello(host, p.port, p.pin, p.token) ?: return false
+        if (hello.id != p.id) return false
+        val alt = hello.alt
+        if (alt != null) {
+            main.post {
+                val saved = store.paired
+                if (saved != null && saved.id == p.id && saved.alt != alt) store.save(saved.copy(alt = alt))
+            }
+        }
+        return true
+    }
+
+    /** While "Can't find your computer" shows: try again quietly every few seconds. */
+    private fun retryQuietly(my: Int) {
+        main.postDelayed({
+            if (my != attempt) return@postDelayed
+            val p = store.paired ?: return@postDelayed
+            io.execute {
+                val home = reach(p, p.host)
+                val via = if (home) p.host else if (p.alt.isNotEmpty() && reach(p, p.alt)) p.alt else null
+                main.post {
+                    if (my != attempt) return@post
+                    if (via != null) openConversation(store.paired ?: p, via) else retryQuietly(my)
+                }
+            }
+        }, RETRY_MS)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the Tailscale app, for example: try at once rather than wait.
+        if (onCantFind) start()
     }
 
     private fun stopFinding() {
@@ -129,6 +182,7 @@ class MainActivity : Activity() {
     /** Starts a new screen: earlier searches and timers stop counting. */
     private fun newScreen(): Int {
         stopFinding()
+        onCantFind = false
         attempt++
         return attempt
     }
@@ -145,6 +199,7 @@ class MainActivity : Activity() {
         secondary: Action? = null,
         link: Action? = null,
         link2: Action? = null,
+        link3: Action? = null,
     ) {
         closeConversation()
         setContentView(R.layout.screen)
@@ -152,7 +207,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.message).text = message
         findViewById<ProgressBar>(R.id.progress).visibility = if (busy) View.VISIBLE else View.GONE
         for ((id, action) in listOf(R.id.primary to primary, R.id.secondary to secondary,
-            R.id.link to link, R.id.link2 to link2)) {
+            R.id.link to link, R.id.link2 to link2, R.id.link3 to link3)) {
             val b = findViewById<Button>(id)
             if (action == null) {
                 b.visibility = View.GONE
@@ -173,14 +228,23 @@ class MainActivity : Activity() {
     }
 
     private fun showCantFind() {
-        newScreen()
+        val my = newScreen()
+        val tailscale = Tailscale(this)
+        // Away from home (not on Wi-Fi), Tailscale is the way in: say so first.
+        val tsText = getString(if (tailscale.installed && tailscale.vpnOn) R.string.ts_on_unreachable else R.string.ts_away)
+        val home = getString(R.string.cant_message)
+        val message = if (tailscale.onWifi) "$home\n\n$tsText" else "$tsText\n\n$home"
         screen(
-            R.string.cant_title, getString(R.string.cant_message),
+            R.string.cant_title, message,
             primary = Action(R.string.try_again) { start() },
-            secondary = Action(R.string.scan_again) { scan() },
-            link = Action(R.string.enter_address) { askAddress() },
-            link2 = Action(R.string.forget) { forget() },
+            secondary = if (tailscale.installed) Action(R.string.ts_open) { tailscale.open() }
+                        else Action(R.string.ts_get) { tailscale.getIt() },
+            link = Action(R.string.scan_again) { scan() },
+            link2 = Action(R.string.enter_address) { askAddress() },
+            link3 = Action(R.string.forget) { forget() },
         )
+        onCantFind = true
+        retryQuietly(my)
     }
 
     // ── Pairing ─────────────────────────────────────────────────────────────────
@@ -206,7 +270,7 @@ class MainActivity : Activity() {
         val id = uri.getQueryParameter("id")
         if (pin.isNullOrEmpty() || id.isNullOrEmpty()) return toast(R.string.pair_old_code)
         val port = if (uri.port > 0) uri.port else Store.DEFAULT_PORT
-        val p = Paired(host, port, token, pin.lowercase(), id)
+        val p = Paired(host, port, token, pin.lowercase(), id, uri.getQueryParameter("alt") ?: "")
         store.save(p)
         find(p)
     }
@@ -250,8 +314,9 @@ class MainActivity : Activity() {
     // ── The conversation ────────────────────────────────────────────────────────
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun openConversation(p: Paired) {
+    private fun openConversation(paired: Paired, via: String) {
         newScreen()
+        val p = paired.copy(host = via) // home address or Tailscale address; the pin is the same
         current = p
         val w = web ?: WebView(this).also { web = it; setUp(it) }
         setContentView(w)
@@ -385,6 +450,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val SEARCH_MS = 10_000L
+        private const val RETRY_MS = 8_000L
         private const val MIC_REQUEST = 1
     }
 }
