@@ -466,63 +466,103 @@ s'utilise que sur ton ordinateur.
 
 Le compagnon sur le téléphone fonctionne aussi hors de chez toi : en données mobiles, au
 travail, chez un ami. Il utilise [Tailscale](https://tailscale.com), une application
-gratuite (pour un usage personnel) qui relie tes propres appareils dans un réseau privé.
-Tes conversations vont directement entre ton téléphone et ton ordinateur, chiffrées de
-bout en bout. Les serveurs de Tailscale les aident seulement à se trouver, et Kindred n'a
-aucun serveur à lui entre les deux. Rien à changer sur ta box.
+gratuite (pour un usage personnel).
 
-Kindred te guide à chaque étape et vérifie que ça a marché. Sur ton ordinateur, ouvre
-**📱 Utiliser sur ton téléphone**, active **Compagnon sur le téléphone** et regarde sous
-**Hors de chez toi** :
+**Pourquoi Tailscale va sur les deux appareils.** Chez toi, ton téléphone joint ton
+ordinateur par ton wifi. Hors de chez toi, il ne peut pas : ta box ne laisse pas entrer
+internet, et c'est ce qui protège ton ordinateur. Tailscale relie tes propres appareils
+dans un petit réseau privé à eux, et **chaque appareil doit en faire partie** : ton
+ordinateur, pour être joignable, et ton téléphone, pour le joindre. Se connecter sur les
+deux avec le même compte, c'est ce qui les met dans le même réseau. Tes conversations
+vont directement entre eux, chiffrées de bout en bout. Les serveurs de Tailscale les
+aident seulement à se trouver, et Kindred n'a aucun serveur à lui entre les deux. Rien à
+changer sur ta box.
 
-1. **Tailscale installé.** Choisis **Installer Tailscale**. Sous Windows, Kindred
-   l'installe avec winget si ton ordinateur l'a, dans une fenêtre que tu peux suivre ;
-   sinon il ouvre la page de téléchargement. Sur Mac, il ouvre la page de
-   téléchargement. Sous Linux, il affiche la ligne à lancer dans un terminal.
-2. **Connecté.** Choisis **Se connecter** et connecte-toi avec Google, Microsoft, Apple
-   ou GitHub. (Sous Linux, lance `sudo tailscale up` et ouvre le lien affiché.) La
-   vérification affiche alors l'adresse Tailscale de ton ordinateur.
-3. **Ton téléphone se connecte.** Sur ton téléphone, installe Tailscale depuis le Play
-   Store ou l'App Store, connecte-toi avec **le même compte** et active-le. La
-   vérification passe au vert la première fois que ton téléphone joint Kindred via
+### La mise en place (une dizaine de minutes, une seule fois)
+
+Fais-la chez toi, avec ton téléphone sur ton wifi, et dans cet ordre :
+
+1. **Sur ton ordinateur, dans Kindred :** ouvre **📱 Utiliser sur ton téléphone**, active
+   **Compagnon sur le téléphone** et regarde sous **Hors de chez toi**. Chaque étape est
+   cochée dès qu'elle marche.
+   - **Installer Tailscale.** Sous Windows, Kindred l'installe avec winget dans une
+     fenêtre que tu peux suivre ; Windows te demande de confirmer. Sinon, il ouvre la
+     page de téléchargement (Mac) ou affiche une ligne à lancer dans un terminal (Linux).
+   - **Se connecter.** Choisis **Se connecter** et connecte-toi avec Google, Microsoft,
+     Apple ou GitHub. (Sous Linux, lance `sudo tailscale up` et ouvre le lien affiché.)
+     Retiens quel compte tu as utilisé : le téléphone a besoin du même.
+2. **Sur ton téléphone :** installe **Tailscale** depuis le Play Store ou l'App Store,
+   ouvre-le, connecte-toi avec **le même compte** et active-le. Android demande si tu
+   autorises une connexion VPN, et l'iPhone demande d'ajouter une configuration VPN :
+   accepte. C'est le réseau privé de Tailscale, pas un service qui voit ta navigation.
+   Une fois activé, ton ordinateur apparaît dans la liste des appareils de l'application
    Tailscale.
+3. **Associe, ou associe à nouveau :** une fois les deux connectés, le code QR de **📱
+   Utiliser sur ton téléphone** contient aussi l'adresse Tailscale de ton ordinateur.
+   Scanne-le **maintenant**, même si tu avais déjà associé ton téléphone : un code
+   scanné avant la mise en place de Tailscale n'a pas cette adresse.
+   - **L'application Kindred pour Android :** scanne le code depuis l'application. Si elle
+     était déjà associée et dit ne pas trouver ton ordinateur, choisis **Scanner à
+     nouveau le code**. **Saisir l'adresse** marche aussi : tape l'adresse Tailscale
+     affichée sous le code.
+   - **Le navigateur d'un téléphone (iPhone aussi) :** scanne le deuxième code, sous
+     **Hors de chez toi**, puis ajoute la page à tes favoris ou à ton écran d'accueil. Le
+     navigateur affiche le même avertissement unique qu'à la maison.
+4. **Essaie :** coupe le wifi du téléphone, laisse Tailscale activé et ouvre Kindred. La
+   troisième vérification sur ton ordinateur, **Ton téléphone se connecte**, passe au
+   vert la première fois que ton téléphone joint Kindred par Tailscale.
 
-Ensuite :
+### À chaque fois que tu es dehors
 
-- **L'application Kindred pour Android** trouve ton ordinateur toute seule, chez toi ou
-  ailleurs. Elle essaie d'abord l'adresse de la maison, puis l'adresse Tailscale. Si tu
-  as scanné son code avant de configurer Tailscale, elle apprend la nouvelle adresse la
-  prochaine fois qu'elle se connecte à la maison. Si elle ne trouve pas ton ordinateur
-  hors de chez toi, elle explique comment configurer Tailscale et continue d'essayer.
-- **Le navigateur d'un téléphone (iPhone aussi) :** scanne une fois le deuxième code
-  sous **Hors de chez toi**, puis ajoute la page aux favoris ou à l'écran d'accueil. Le
-  navigateur affiche le même avertissement unique qu'à la maison.
+- **Ton ordinateur** doit être allumé, pas en veille, avec Kindred ouvert et Tailscale
+  activé. Kindred l'empêche de se mettre en veille tant que le compagnon est activé
+  (voir plus bas).
+- **Ton téléphone** a besoin de Tailscale activé. Si Kindred était ouvert avant que tu
+  l'actives, ferme Kindred et rouvre-le.
+- **L'application Android** essaie d'abord l'adresse de la maison, puis celle de
+  Tailscale : tu n'as rien à choisir. Hors de chez toi, la connexion peut prendre
+  quelques secondes.
 
-**Sans l'avertissement dans les navigateurs (facultatif) :** si tu actives les
-certificats HTTPS dans la [console d'administration de
-Tailscale](https://login.tailscale.com/admin/dns) (page DNS), tu peux activer
-**Certificat de confiance pour les navigateurs** dans Kindred. Les navigateurs ouvrent
-alors l'adresse `…ts.net` sans avertissement. L'inconvénient : ces certificats sont
-publiés dans des journaux publics de transparence des certificats, donc le nom Tailscale
-de ton ordinateur (comme `mon-pc.tail1234.ts.net`) devient public. Cela ne permet à
-personne d'entrer, car seuls tes propres appareils peuvent le joindre, mais c'est
-désactivé sauf si tu l'actives. L'application Android fonctionne dans les deux cas.
+### Si quelque chose ne marche pas
+
+- **L'application dit ne pas trouver ton ordinateur, chez toi ou dehors.** Tu l'as sans
+  doute associée avant de mettre en place Tailscale : scanne à nouveau le code (étape
+  3). Vérifie ensuite que Tailscale est activé sur les deux appareils.
+- **Ça marche chez toi mais pas dehors.** Ouvre l'application Tailscale sur ton
+  téléphone : est-elle activée, et ton ordinateur est-il dans sa liste d'appareils ?
+  S'il n'y est pas, il est connecté avec un autre compte : déconnecte l'un et
+  reconnecte-le avec le compte de l'autre.
+- **Ça marchait, puis plus rien.** Les téléphones coupent parfois Tailscale pour
+  économiser la batterie. Réactive-le et, sous Android, mets l'utilisation de la
+  batterie de Tailscale sur **Non restreinte** dans ses infos d'application. Vérifie
+  aussi que ton ordinateur ne s'est pas mis en veille ou n'a pas fermé Kindred.
+- **Windows :** Windows peut traiter le réseau Tailscale comme public et le bloquer. Si
+  la troisième vérification affiche **!**, choisis **Autoriser dans le pare-feu
+  Windows**. Kindred ajoute une seule règle qui ne laisse entrer que les appareils
+  Tailscale, et seulement sur le port de Kindred, après que Windows t'a demandé de
+  confirmer.
+- **Linux avec ufw :** `sudo ufw allow in on tailscale0 to any port 8766 proto tcp`.
+- **Chez toi, le téléphone ne joint plus ton ordinateur par le wifi une fois Tailscale
+  activé.** Dans l'application Tailscale du téléphone, vérifie que **Exit node** (nœud
+  de sortie) est sur aucun, ou active **Allow LAN access**. En attendant, Kindred se
+  connecte toujours par Tailscale.
+
+### Réglages facultatifs
+
+**Sans l'avertissement dans les navigateurs :** si tu actives les certificats HTTPS dans
+la [console d'administration de Tailscale](https://login.tailscale.com/admin/dns) (page
+DNS), tu peux activer **Certificat de confiance pour les navigateurs** dans Kindred. Les
+navigateurs ouvrent alors l'adresse `…ts.net` sans avertissement. Le revers : ces
+certificats figurent dans des journaux publics de transparence des certificats, donc le
+nom Tailscale de ton ordinateur (comme `mon-pc.tail1234.ts.net`) devient public. Ça ne
+laisse entrer personne, puisque seuls tes propres appareils peuvent le joindre, mais
+c'est désactivé tant que tu ne l'actives pas. L'application Android marche dans les deux
+cas.
 
 **Garder cet ordinateur éveillé :** un ordinateur en veille ne peut pas répondre à ton
-téléphone. Tant que le compagnon sur le téléphone est activé, Kindred empêche
-l'ordinateur de se mettre en veille (l'écran peut quand même s'éteindre). Tu peux le
-désactiver sous **Hors de chez toi**. Cela s'arrête quand tu désactives le compagnon ou
-fermes Kindred.
-
-**Si ton téléphone ne joint pas Kindred hors de chez toi :**
-
-- Vérifie que Tailscale est activé sur le téléphone et sur l'ordinateur, avec le même
-  compte, et que l'ordinateur est éveillé avec Kindred ouvert.
-- **Windows :** Windows traite peut-être le réseau Tailscale comme public et le bloque.
-  Si la troisième vérification affiche **!**, choisis **Autoriser dans le pare-feu
-  Windows**. Kindred ajoute une règle qui ne laisse entrer que les appareils Tailscale,
-  et seulement vers le port de Kindred, après que Windows t'a demandé de confirmer.
-- **Linux avec ufw :** `sudo ufw allow in on tailscale0 to any port 8766 proto tcp`.
+téléphone. Tant que le compagnon est activé, Kindred empêche l'ordinateur de se mettre en
+veille (l'écran peut quand même s'éteindre). Désactive-le sous **Hors de chez toi** si tu
+préfères. Ça s'arrête quand tu désactives le compagnon ou fermes Kindred.
 
 ## Installer à la main
 
