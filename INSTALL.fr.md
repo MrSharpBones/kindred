@@ -439,6 +439,23 @@ dans le menu du navigateur. Laisse Kindred ouvert sur l'ordinateur pendant que t
 utilises le téléphone. Le compagnon reste activé, même après un redémarrage, jusqu'à ce
 que tu le désactives au même endroit.
 
+**Sur un iPhone :**
+
+- Ouvre le lien du code dans **Safari**. Pour ajouter l'icône, touche le bouton
+  **Partager**, puis **Sur l'écran d'accueil**, et laisse **Ouvrir comme app web** activé
+  s'il est proposé. L'icône ouvre alors Kindred en plein écran, comme une application, et
+  reste associée.
+- Autorise le micro quand on te le demande. Kindred joue la voix sur le haut-parleur :
+  pendant qu'elle parle, il met le micro au repos, parce qu'un iPhone joue le son d'une
+  page dans l'écouteur des appels, très bas, tant que le micro est ouvert. Avec
+  **Interrompre en parlant** activé, le micro reste ouvert : utilise des écouteurs.
+- Un iPhone arrête l'écoute d'une page web quand l'écran se verrouille ou que tu passes à
+  une autre application. Garde Kindred au premier plan pendant que tu parles.
+- Si l'icône de l'écran d'accueil n'affiche qu'une erreur de connexion, utilise le
+  certificat de confiance de **Hors de chez toi** (voir
+  [Utiliser Kindred hors de chez toi](#utiliser-kindred-hors-de-chez-toi)), avec Tailscale
+  sur l'iPhone : la page s'ouvre alors sans aucun avertissement, chez toi aussi.
+
 **Qui peut l'utiliser :** seulement les téléphones qui ont scanné le code. Les autres
 personnes sur ton wifi voient une page qui leur demande de le scanner. Pour déconnecter
 tous les téléphones, choisis **Déconnecter tous les téléphones**, puis scanne le nouveau

@@ -73,7 +73,7 @@ class Speaker {
   enqueue(urlPromise, onStart) {
     urlPromise.catch(() => {});  // handled when played
     this.queue.push({ urlPromise, onStart });
-    if (!this.busy) this._run();
+    if (!this.busy) { micRest(true); this._run(); }
     refresh();
   }
   async _run() {
@@ -99,6 +99,7 @@ class Speaker {
   }
   _idle() {
     this.busy = false;
+    micRest(false);
     this.waiters.splice(0).forEach(f => f());
     refresh();
   }
@@ -199,6 +200,34 @@ async function getMicStream() {
   attachMeter(stream);
   listMics();
   return stream;
+}
+
+// iPhones and iPads: while a page has the microphone open, they play its sound through
+// the quiet earpiece used for calls, not the loudspeaker. So unless you can interrupt by
+// talking (which needs the microphone open, and headphones), the microphone rests while
+// they talk, and the audio session says "playback", which plays from the loudspeaker.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let micResting = false, micRestChain = Promise.resolve();
+
+function audioSession(type) {
+  try { if (IOS && navigator.audioSession) navigator.audioSession.type = type; } catch { /* older iOS */ }
+}
+
+function micRest(rest) {
+  if (!IOS) return;
+  micRestChain = micRestChain.then(async () => {
+    if (rest && S.vad && S.micOn && !S.settings.bargeIn && !micResting) {
+      micResting = true;
+      try { await S.vad.pause(); } catch (e) { log('mic-rest', { msg: e.message }); }
+      audioSession('playback');
+    } else if (!rest && micResting) {
+      micResting = false;
+      if (!S.micOn || !S.vad) return;
+      audioSession('play-and-record');
+      try { await S.vad.start(); } catch (e) { log('mic-rest', { msg: e.message }); }
+    }
+  }).catch(() => {});
+  return micRestChain;
 }
 
 function releaseMicStream(stream) {
@@ -382,6 +411,14 @@ async function setMic(on) {
       await initVad();
     }
     if (on && S.ctx.state !== 'running') await S.ctx.resume();
+    await micRestChain;
+    if (micResting) { micResting = false; S.micOn = false; }  // resting: it's already paused
+    if (on && IOS && !S.settings.bargeIn && speaker.active) {
+      // they're talking: rest until they finish (see micRest), so they stay on the loudspeaker
+      S.micOn = true; micResting = true; audioSession('playback');
+      S.hearing = false; refresh(); return;
+    }
+    if (on) audioSession('play-and-record');
     if (on && !S.micOn) await S.vad.start();
     if (!on && S.micOn) await S.vad.pause();
     S.micOn = on;
