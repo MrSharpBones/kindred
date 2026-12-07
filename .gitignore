@@ -3,6 +3,7 @@ config.json
 
 # Personal data: what the characters remember, transcripts, diagnostics
 memories/
+learners/
 sessions/
 logs/
 *.forgotten.json

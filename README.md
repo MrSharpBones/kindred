@@ -101,6 +101,8 @@ Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.
 - **Phone companion (optional).** Scan a QR code and talk from your phone, Android or
   iPhone, anywhere at home. Your computer still does the work. See
   [Using Kindred on your phone](INSTALL.md#using-kindred-on-your-phone).
+- **More than one learner (optional).** Someone else in your home can practise from
+  their own phone, with their own conversations and memories, kept apart from yours.
 - **Away from home (optional).** With the free Tailscale app on your computer and phone,
   the companion works anywhere, with no server in between. Kindred guides each step.
   See [Using Kindred away from home](INSTALL.md#using-kindred-away-from-home).

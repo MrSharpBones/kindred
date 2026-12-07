@@ -16,6 +16,10 @@ companion is on, it's also announced on the home network (mDNS, as _kindred._tcp
 the app finds the computer without an address being typed. The announcement holds no
 secret: a phone still has to pair.
 
+Other learners: the person whose computer it is pairs with the main secret, and can add
+other people (a brother, a partner), each with a secret of their own. The server keeps
+each learner's conversations and memories apart, by the secret their phone sends.
+
 Settings, the certificate and its key are kept in companion/, next to server.py.
 """
 
@@ -32,6 +36,7 @@ SETTINGS = DIR / "settings.json"
 CERT = DIR / "cert.pem"
 KEY = DIR / "key.pem"
 COOKIE = "kindred_phone"
+MAIN = "main"  # the learner whose computer it is (this computer, and phones with the main secret)
 
 
 SERVICE = "_kindred._tcp.local."
@@ -64,7 +69,12 @@ def load() -> dict:
         changed = True
     if changed:
         save(data)
+    learners = {lid: {"name": str(l.get("name", ""))[:40], "token": l["token"]}
+                for lid, l in (data.get("learners") or {}).items()
+                if isinstance(l, dict) and isinstance(l.get("token"), str) and len(l["token"]) >= 20}
     return {"enabled": bool(data.get("enabled")), "token": data["token"], "id": data["id"],
+            # Other people who use Kindred from their own phone: id -> {name, token}.
+            "learners": learners,
             # Keep the computer awake while the companion is on (on unless turned off).
             "keep_awake": data.get("keep_awake", True) is not False,
             # Serve a trusted Tailscale certificate on the ts.net name (off unless turned on).
@@ -99,15 +109,56 @@ def set_enabled(on: bool) -> dict:
 
 
 def new_token() -> dict:
-    """Disconnects every paired phone: they need to scan the new code."""
+    """Disconnects every paired phone, other learners' too: they need to scan new codes."""
     data = load()
     data["token"] = secrets.token_urlsafe(24)
+    for learner in data["learners"].values():
+        learner["token"] = secrets.token_urlsafe(24)
     save(data)
     return data
 
 
+def learner_for(value: str | None) -> str | None:
+    """Which learner a pairing secret belongs to: MAIN, another learner's id, or None."""
+    if not value:
+        return None
+    data, value = load(), str(value)
+    if secrets.compare_digest(value, data["token"]):
+        return MAIN
+    for lid, learner in data["learners"].items():
+        if secrets.compare_digest(value, learner["token"]):
+            return lid
+    return None
+
+
 def token_ok(value: str | None) -> bool:
-    return bool(value) and secrets.compare_digest(str(value), load()["token"])
+    return learner_for(value) is not None
+
+
+def learner_token(lid: str) -> str | None:
+    data = load()
+    if lid == MAIN:
+        return data["token"]
+    learner = data["learners"].get(lid)
+    return learner and learner["token"]
+
+
+def add_learner(name: str) -> str:
+    """Someone else who'll use Kindred from their own phone. Returns their id."""
+    data = load()
+    lid = "l" + secrets.token_hex(4)
+    data["learners"][lid] = {"name": " ".join(str(name).split())[:40], "token": secrets.token_urlsafe(24)}
+    save(data)
+    return lid
+
+
+def remove_learner(lid: str) -> bool:
+    """Disconnects that learner's phone (their data is dealt with by the server)."""
+    data = load()
+    if data["learners"].pop(lid, None) is None:
+        return False
+    save(data)
+    return True
 
 
 def lan_ip() -> str | None:
@@ -196,12 +247,12 @@ def key_pin() -> str:
     return digest.finalize().hex()
 
 
-def pair_url(ip: str, port: int, alt: str = "") -> str:
+def pair_url(ip: str, port: int, alt: str = "", token: str | None = None) -> str:
     """The address the QR code holds. A phone's camera opens it in the browser (which
     ignores the rest); the app also reads the key pin, this computer's id, and alt: its
     Tailscale address, tried when the home address can't be reached."""
     settings = load()
-    url = f"https://{ip}:{port}/?pair={settings['token']}&kp={key_pin()}&id={settings['id']}"
+    url = f"https://{ip}:{port}/?pair={token or settings['token']}&kp={key_pin()}&id={settings['id']}"
     return url + (f"&alt={alt}" if alt else "")
 
 

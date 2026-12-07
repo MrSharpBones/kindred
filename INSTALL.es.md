@@ -433,6 +433,18 @@ teléfonos, elige **Desconectar todos los teléfonos** y luego escanea el nuevo 
 volver a conectar el tuyo. Mientras el compañero esté desactivado, Kindred solo se puede
 usar en tu computadora.
 
+**Otra persona, en su propio teléfono:** un hermano, tu pareja o un amigo pueden
+practicar con tu Kindred desde su propio teléfono, con sus propias conversaciones y
+memorias. En **Otros estudiantes**, dentro de **📱 Usar en tu teléfono**, escribe su
+nombre, elige **Añadir** y escanea con su teléfono el código que aparece. Kindred guarda
+aparte las conversaciones, los repasos y lo que los personajes recuerdan de cada persona:
+no puede ver los tuyos, ni tú los suyos. **Quitar** desconecta su teléfono; sus
+conversaciones y memorias se guardan como copia de seguridad en la carpeta
+`learners/removed`. Fuera de casa, necesita Tailscale en su teléfono y que compartas tu
+computadora con él: en la
+[consola de administración de Tailscale](https://login.tailscale.com/admin/machines),
+elige **Share** en tu computadora y envíale la invitación (no entra en tu cuenta).
+
 **Si el teléfono no abre la página:**
 
 - Comprueba que los dos estén en la misma red wifi: no en una red de invitados ni con
