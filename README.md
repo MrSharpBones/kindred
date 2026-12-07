@@ -86,7 +86,9 @@ Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.
 - **Tap to translate.** Click any word or sentence they say to see it in your language.
 - **Levels and topics.** Free conversation, your day, deeper talks, debates and
   culture, plus role-plays: a café, a restaurant, a doctor's visit, a job interview
-  and more.
+  and more. Or write your own topic.
+- **Shorter or longer replies.** Choose how much they say each turn, from one or two
+  sentences up to six. You can change it in the middle of a conversation.
 - **Smart waiting.** If you trail off mid-sentence ("and then…"), it waits for you to
   finish instead of jumping in.
 - **Session review.** At the end, you get a summary of your mistakes, new vocabulary

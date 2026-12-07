@@ -4,6 +4,15 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
+## Unreleased
+
+- **Your own topic.** Under "What shall we talk about?", choose **Your own topic** and
+  write anything: "my trip to Japan", "ordering at a bakery", "my new job". It can be
+  a situation to act out, too. Your topic shows in the header and in your history.
+- **Shorter replies.** A new **Replies** setting, next to the speed, sets how much they
+  say each turn: short (one or two sentences), normal (up to four, as before) or
+  longer (up to six). It takes effect from the next reply.
+
 ## 1.1.2 (2026-12-05)
 
 Fixes for using Kindred on a phone.

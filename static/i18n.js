@@ -14,6 +14,7 @@ const STRINGS = {
     corrEmpty: 'Corrections of what you say will show up here.',
     mic: 'Microphone', micDefault: 'Default', micN: 'Microphone {n}', voice: 'Voice', speed: 'Speed',
     rates: ['Normal', 'A bit slower', 'Slow', 'Very slow'],
+    length: 'Replies', lengths: ['Short (1–2 sentences)', 'Normal (up to 4)', 'Longer (up to 6)'],
     pause: 'Pause before they reply',
     pauses: ['Short (1.2 s)', 'Medium (1.8 s)', 'Long (2.8 s)', 'Very long (4 s)'],
     bargeIn: 'Interrupt by talking', headphones: '(headphones)',
@@ -26,6 +27,7 @@ const STRINGS = {
     uiNative: 'my language', uiTarget: 'the language I practise',
     genderLabel: 'Talk to me as', genders: { masculino: 'a man', femenino: 'a woman' },
     practise: 'Language to practise', level: 'Your level', topic: 'What shall we talk about?',
+    ownTopicPh: 'Write your topic: “my trip to Japan”, “ordering at a bakery”…',
     roleplays: 'Role-plays (you meet in the situation, as strangers):',
     stLLM: 'Language model…', stSTT: 'Speech recognition…',
     start: 'Start',
@@ -54,7 +56,7 @@ const STRINGS = {
     },
     scenarios: {
       libre: 'Free chat', dia: 'How was your day?', profundo: 'Deep conversation', debate: 'Debate',
-      cultura: 'Culture', cafe: 'At the café', restaurante: 'Dinner out', viaje: 'Hotel & travel',
+      cultura: 'Culture', tema: 'Your own topic', cafe: 'At the café', restaurante: 'Dinner out', viaje: 'Hotel & travel',
       direcciones: 'Asking for directions', medico: 'At the doctor', compras: 'Shopping',
       piso: 'Renting a flat', entrevista: 'Job interview',
     },
@@ -127,6 +129,7 @@ const STRINGS = {
     corrEmpty: 'Aquí aparecerán las correcciones de lo que digas.',
     mic: 'Micrófono', micDefault: 'Predeterminado', micN: 'Micrófono {n}', voice: 'Voz', speed: 'Velocidad',
     rates: ['Normal', 'Un poco lenta', 'Lenta', 'Muy lenta'],
+    length: 'Respuestas', lengths: ['Cortas (1–2 oraciones)', 'Normales (hasta 4)', 'Más largas (hasta 6)'],
     pause: 'Pausa para responder',
     pauses: ['Corta (1,2 s)', 'Media (1,8 s)', 'Larga (2,8 s)', 'Muy larga (4 s)'],
     bargeIn: 'Interrumpir hablando', headphones: '(auriculares)',
@@ -139,6 +142,7 @@ const STRINGS = {
     uiNative: 'mi idioma', uiTarget: 'el idioma que practico',
     genderLabel: 'Que te hablen en', genders: { masculino: 'masculino', femenino: 'femenino' },
     practise: 'Idioma que quieres practicar', level: 'Tu nivel', topic: '¿De qué hablamos?',
+    ownTopicPh: 'Escribe tu tema: «mi viaje a Japón», «pedir en una panadería»…',
     roleplays: 'Juegos de rol (se conocen en la situación, como desconocidos):',
     stLLM: 'Modelo de lenguaje…', stSTT: 'Reconocimiento de voz…',
     start: 'Empezar',
@@ -167,7 +171,7 @@ const STRINGS = {
     },
     scenarios: {
       libre: 'Charla libre', dia: '¿Qué tal tu día?', profundo: 'Conversación profunda', debate: 'Debate',
-      cultura: 'Cultura', cafe: 'En la cafetería', restaurante: 'Cena en un restaurante', viaje: 'Hotel y viajes',
+      cultura: 'Cultura', tema: 'Tu propio tema', cafe: 'En la cafetería', restaurante: 'Cena en un restaurante', viaje: 'Hotel y viajes',
       direcciones: 'Pedir direcciones', medico: 'En el médico', compras: 'De compras',
       piso: 'Alquilar un piso', entrevista: 'Entrevista de trabajo',
     },
@@ -240,6 +244,7 @@ const STRINGS = {
     corrEmpty: 'Les corrections de ce que tu dis apparaîtront ici.',
     mic: 'Micro', micDefault: 'Par défaut', micN: 'Micro {n}', voice: 'Voix', speed: 'Vitesse',
     rates: ['Normale', 'Un peu lente', 'Lente', 'Très lente'],
+    length: 'Réponses', lengths: ['Courtes (1–2 phrases)', 'Normales (jusqu’à 4)', 'Plus longues (jusqu’à 6)'],
     pause: 'Pause avant la réponse',
     pauses: ['Courte (1,2 s)', 'Moyenne (1,8 s)', 'Longue (2,8 s)', 'Très longue (4 s)'],
     bargeIn: 'Interrompre en parlant', headphones: '(casque)',
@@ -252,6 +257,7 @@ const STRINGS = {
     uiNative: 'ma langue', uiTarget: 'la langue que je pratique',
     genderLabel: 'Me parler au', genders: { masculino: 'masculin', femenino: 'féminin' },
     practise: 'Langue à pratiquer', level: 'Ton niveau', topic: 'De quoi on parle ?',
+    ownTopicPh: 'Écris ton sujet : « mon voyage au Japon », « commander à la boulangerie »…',
     roleplays: 'Jeux de rôle (vous vous rencontrez dans la situation, comme des inconnus) :',
     stLLM: 'Modèle de langage…', stSTT: 'Reconnaissance vocale…',
     start: 'Commencer',
@@ -280,7 +286,7 @@ const STRINGS = {
     },
     scenarios: {
       libre: 'Discussion libre', dia: 'Ta journée ?', profundo: 'Conversation profonde', debate: 'Débat',
-      cultura: 'Culture', cafe: 'Au café', restaurante: 'Dîner au restaurant', viaje: 'Hôtel et voyages',
+      cultura: 'Culture', tema: 'Ton propre sujet', cafe: 'Au café', restaurante: 'Dîner au restaurant', viaje: 'Hôtel et voyages',
       direcciones: 'Demander son chemin', medico: 'Chez le médecin', compras: 'Shopping',
       piso: 'Louer un appartement', entrevista: "Entretien d'embauche",
     },
@@ -362,6 +368,7 @@ function applyStatic() {
   for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
   for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
   document.querySelectorAll('#rate option').forEach((o, i) => { o.textContent = t('rates')[i]; });
+  document.querySelectorAll('#length option').forEach((o, i) => { o.textContent = t('lengths')[i]; });
   document.querySelectorAll('#pause option').forEach((o, i) => { o.textContent = t('pauses')[i]; });
   document.querySelectorAll('#myGender option').forEach(o => { o.textContent = t('genders')[o.value]; });
 }

@@ -618,7 +618,7 @@ async def chat(req: dict):
     cid = settings.get("character")
     char = characters.get(cid)
     L = characters.pack(char)  # the language they speak
-    scenario = settings.get("scenario")
+    scenario = prompts.chat_scenario(settings)
     memory = None if prompts.is_roleplay(scenario) else load_memory(cid)
     # one small "what happened today" per conversation (stable for the whole session)
     now_text, season_key = world.now_for(char, L)  # their local time, season and festivities
@@ -627,7 +627,8 @@ async def chat(req: dict):
     gender = settings.get("gender") or CFG.get("student_gender")
     name = re.sub(r"[^\w\s'-]", "", str(settings.get("name") or ""))[:40].strip()
     system = prompts.system_prompt(L, char, settings.get("level"), scenario,
-                                   gender, memory, today, now_text, name)
+                                   gender, memory, today, now_text, name,
+                                   prompts.custom_topic(settings), settings.get("length"))
     messages = [{"role": "system", "content": system}]
     messages += normalize_history(L, req.get("history"), scenario, memory, name)
 
@@ -776,6 +777,7 @@ async def list_sessions():
         out.append({
             "id": d["id"], "started": d.get("started"), "turns": turns,
             "scenario": prompts.scenario_id(s.get("scenario")),
+            "topic": prompts.custom_topic(s),
             "character": char["short"], "lang": char["lang"],
             "level": prompts.level_id(s.get("level")),
             "errors": sum(1 for c in d.get("corrections", []) if c.get("status") == "error"),

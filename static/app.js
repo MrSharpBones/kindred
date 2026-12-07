@@ -30,6 +30,8 @@ const S = {
   opts: null,
   settings: Object.assign(
     { name: '', gender: null, character: null, level: null, scenario: null, voice: null, rate: '+0%', pauseMs: 1800, bargeIn: false, micId: '',
+      length: 'normal',    // how much the person says each turn: corta, normal, larga
+      topic: '',           // what you wrote for 'Your own topic'
       lang: null,          // the language you practise (the person's)
       native: null,        // your own language: corrections and translations come in it
       uiMode: 'native',    // the app's interface: 'native' (your language) or 'target'
@@ -797,7 +799,8 @@ function saveSession(now = false) {
 }
 
 function topicText(s = S.settings) {
-  const sc = s.scenario ? t('scenarios.' + s.scenario) : '';
+  const sc = s.scenario === 'tema' && s.topic?.trim() ? s.topic.trim()
+    : s.scenario ? t('scenarios.' + s.scenario) : '';
   const lv = s.level ? t('levels.' + s.level) : '';
   const p = S.chars ? person(s.character) : null;
   return [p ? `${p.city}, ${p.country}` : '', sc, lv].filter(Boolean).join(' · ');
@@ -925,7 +928,7 @@ async function openHistory() {
     openModal(`<h1>${esc(t('history'))}</h1><div class="meta">${t('historyMeta')}</div>
       <div class="sessions" style="margin-top:16px">${rows.length ? rows.map(s => `
         <button class="session-row" data-session="${esc(s.id)}">
-          <span><b>${esc(fmtDate(s.started))}</b><br><small>${esc(s.character)} (${esc(t('langName.' + s.lang))}) · ${esc(t('scenarios.' + s.scenario))} · ${esc(t('levels.' + s.level))} · ${esc(plural('turns', s.turns))} · ${esc(plural('errors', s.errors))}</small></span>
+          <span><b>${esc(fmtDate(s.started))}</b><br><small>${esc(s.character)} (${esc(t('langName.' + s.lang))}) · ${esc(s.topic || t('scenarios.' + s.scenario))} · ${esc(t('levels.' + s.level))} · ${esc(plural('turns', s.turns))} · ${esc(plural('errors', s.errors))}</small></span>
           ${s.has_review ? `<span class="tag">${esc(t('reviewed'))}</span>` : ''}
         </button>`).join('') : `<p class="meta">${esc(t('noHistory'))}</p>`}</div>`);
   } catch (e) {
@@ -970,7 +973,18 @@ function renderChips(container, items, key) {
     S.settings[key] = b.dataset.id;
     saveSettings();
     $$('.chip', container).forEach(c => c.classList.toggle('on', c === b));
+    if (key === 'scenario') showOwnTopic(true);
   };
+}
+
+// 'Your own topic' opens a box to write it in, on its own line just after that chip
+// (the chips are redrawn, so keep hold of the box).
+const OWN_TOPIC = $('#ownTopic');
+function showOwnTopic(focus = false) {
+  const box = OWN_TOPIC, on = S.settings.scenario === 'tema';
+  $('[data-id="tema"]', $('#scenarios'))?.after(box);
+  box.classList.toggle('hidden', !on);
+  if (on && focus) box.focus();
 }
 
 // ── People ───────────────────────────────────────────────────────────────────
@@ -1145,6 +1159,8 @@ async function loadOptions() {
   applyUi();
   loadPeople();
   $('#rate').value = S.settings.rate;
+  $('#length').value = S.settings.length;
+  OWN_TOPIC.value = S.settings.topic || '';
   $('#pause').value = String(S.settings.pauseMs);
   $('#bargeIn').checked = S.settings.bargeIn;
 }
@@ -1160,6 +1176,7 @@ function applyUi() {
   $('#genderRow').hidden = !langInfo(lang)?.gendered;
   renderChips($('#levels'), S.opts.levels.map(id => ({ id, label: t('levels.' + id) })), 'level');
   renderChips($('#scenarios'), S.opts.scenarios.map(s => ({ ...s, label: t('scenarios.' + s.id) })), 'scenario');
+  showOwnTopic();
   renderPeople();
   renderVoices();
   renderPersonMem();
@@ -1251,6 +1268,9 @@ $('#voice').onchange = e => {
   if (!S.turn) sayOnce(langInfo()?.sample || 'Hola', S.settings.rate);
 };
 $('#rate').onchange = e => { S.settings.rate = e.target.value; saveSettings(); };
+$('#length').onchange = e => { S.settings.length = e.target.value; saveSettings(); };  // from the next reply
+OWN_TOPIC.oninput = e => { S.settings.topic = e.target.value; saveSettings(); };
+OWN_TOPIC.onkeydown = e => { if (e.key === 'Enter' && !$('#btnStart').disabled) $('#btnStart').click(); };
 $('#pause').onchange = e => {
   S.settings.pauseMs = Number(e.target.value);
   saveSettings();

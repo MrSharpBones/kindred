@@ -67,6 +67,13 @@
         <option value="-30%"></option>
       </select>
     </label>
+    <label><span data-i18n="length"></span>
+      <select id="length">
+        <option value="corta"></option>
+        <option value="normal"></option>
+        <option value="larga"></option>
+      </select>
+    </label>
   </div>
   <div class="dock-center">
     <button class="orb" id="orb" data-i18n-aria="micLabel">
@@ -120,6 +127,7 @@
     <div class="chips" id="levels"></div>
     <h3 data-i18n="topic"></h3>
     <div class="chips" id="scenarios"></div>
+    <input class="own-topic hidden" id="ownTopic" maxlength="200" data-i18n-ph="ownTopicPh" data-i18n-aria="ownTopicPh">
     <div class="setup-foot">
       <div class="foot-top">
         <div class="status-list">
