@@ -160,6 +160,8 @@ T = {
     "greet_name": "par son prénom, {name}",
     "greet_noname": "sans utiliser son prénom, que tu ne connais pas",
     "continue": "(La conversation continue.)",
+    "remind_corta": "(Réponds en une ou deux phrases courtes.)",
+    "remind_normal": "(Réponds brièvement : une à quatre phrases.)",
     "student": "Étudiant",
     "mem_current": "MÉMOIRE ACTUELLE",
     "mem_empty": "(vide : c'est votre première conversation)",

@@ -21,6 +21,9 @@ DEFAULT_SCENARIO = "libre"
 LENGTH_IDS = ["corta", "normal", "larga"]
 DEFAULT_LENGTH = "normal"
 TOPIC_MAX = 200
+# Small models drift past the length rule, so the reply is also cut after this many
+# sentences (one spare, so a closing question isn't lost).
+MAX_SENTENCES = {"corta": 3, "normal": 5, "larga": 8}
 
 
 def level_id(key: str | None) -> str:
@@ -33,6 +36,14 @@ def scenario_id(key: str | None) -> str:
 
 def length_id(key: str | None) -> str:
     return key if key in LENGTH_IDS else DEFAULT_LENGTH
+
+
+def remind_length(L, messages: list, length: str | None) -> None:
+    """Repeat the length rule after the learner's latest words, where a small model
+    still heeds it (a rule deep in a long system prompt gets forgotten)."""
+    note = L.T.get("remind_" + length_id(length))
+    if note and messages and messages[-1]["role"] == "user":
+        messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n" + note}
 
 
 def custom_topic(settings: dict) -> str:

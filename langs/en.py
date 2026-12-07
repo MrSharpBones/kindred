@@ -156,6 +156,8 @@ T = {
     "greet_name": "by name, {name}",
     "greet_noname": "without using their name, which you don't know",
     "continue": "(The conversation continues.)",
+    "remind_corta": "(Answer in one or two short sentences.)",
+    "remind_normal": "(Keep your answer short: one to four sentences.)",
     "student": "Student",
     "mem_current": "CURRENT MEMORY",
     "mem_empty": "(empty: it's your first conversation)",

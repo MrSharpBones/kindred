@@ -351,6 +351,14 @@ def normalize_history(L, history: list, scenario: str | None, memory: dict | Non
 BOUNDARY = re.compile(r'(?:[.!?…]+["»”)\]]*\s+|\n+)')
 
 
+def cap_reply(full: str, delta: str, cap: int) -> tuple[str, bool]:
+    """Trim the new text so the reply ends after `cap` sentences; True once it does."""
+    ends = [m.end() for m in BOUNDARY.finditer(full + delta)]
+    if len(ends) < cap:
+        return delta, False
+    return delta[:max(0, ends[cap - 1] - len(full))], True
+
+
 def split_ready(buf: str, min_len: int) -> tuple[list[str], str]:
     out, start = [], 0
     for m in BOUNDARY.finditer(buf):
@@ -631,6 +639,8 @@ async def chat(req: dict):
                                    prompts.custom_topic(settings), settings.get("length"))
     messages = [{"role": "system", "content": system}]
     messages += normalize_history(L, req.get("history"), scenario, memory, name)
+    prompts.remind_length(L, messages, settings.get("length"))
+    cap = prompts.MAX_SENTENCES[prompts.length_id(settings.get("length"))]
 
     async def gen():
         buf, full, first = "", "", True
@@ -645,6 +655,7 @@ async def chat(req: dict):
                 delta = chunk.choices[0].delta.content
                 if not delta:
                     continue
+                delta, over = cap_reply(full, delta, cap)
                 full += delta
                 buf += delta
                 yield sse({"type": "delta", "text": delta})
@@ -653,6 +664,10 @@ async def chat(req: dict):
                 for s in ready:
                     first = False
                     yield sse({"type": "sentence", "text": s})
+                if over:  # enough said: stop the model too
+                    with contextlib.suppress(Exception):
+                        await stream.close()
+                    break
             if buf.strip():
                 yield sse({"type": "sentence", "text": buf.strip()})
             yield sse({"type": "done", "text": full.strip()})

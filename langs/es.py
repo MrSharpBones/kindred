@@ -164,6 +164,8 @@ T = {
     "greet_name": "por su nombre, {name}",
     "greet_noname": "sin usar su nombre, que no sabes",
     "continue": "(Seguimos con la conversación.)",
+    "remind_corta": "(Responde con una o dos oraciones cortas.)",
+    "remind_normal": "(Responde brevemente: de una a cuatro oraciones.)",
     # memory update (server.remember_session)
     "student": "Estudiante",
     "mem_current": "MEMORIA ACTUAL",
