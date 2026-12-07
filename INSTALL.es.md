@@ -427,6 +427,24 @@ en el menú del navegador. Deja Kindred abierto en la computadora mientras usas 
 teléfono. El compañero sigue activado, incluso después de reiniciar, hasta que lo
 desactives en el mismo lugar.
 
+**En un iPhone:**
+
+- Abre el enlace del código en **Safari**. Para añadir el ícono, toca el botón
+  **Compartir** y luego **Agregar a pantalla de inicio**, y deja activado **Abrir como
+  app web** si aparece. El ícono abre entonces Kindred a pantalla completa, como una
+  aplicación, y sigue vinculado.
+- Permite el micrófono cuando te lo pida. Kindred reproduce la voz por el altavoz:
+  mientras habla, deja descansar el micrófono, porque un iPhone reproduce el sonido de
+  una página por el auricular de las llamadas, muy bajo, mientras el micrófono está
+  abierto. Con **Interrumpir hablando** activado, el micrófono sigue abierto, así que usa
+  auriculares.
+- Un iPhone deja de escuchar en una página web cuando se bloquea la pantalla o cambias
+  a otra aplicación. Deja Kindred delante mientras hablas.
+- Si el ícono de la pantalla de inicio solo muestra un error de conexión, usa el
+  certificado de confianza de **Fuera de casa** (ver
+  [Usar Kindred fuera de casa](#usar-kindred-fuera-de-casa)), con Tailscale en el iPhone:
+  la página se abre entonces sin ningún aviso, también en casa.
+
 **Quién puede usarlo:** solo los teléfonos que escanearon el código. Cualquier otra
 persona en tu wifi ve una página que le pide escanearlo. Para desconectar todos los
 teléfonos, elige **Desconectar todos los teléfonos** y luego escanea el nuevo código para

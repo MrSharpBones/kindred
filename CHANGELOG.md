@@ -4,6 +4,14 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
+## Not released yet
+
+- **Better on iPhones.** Kindred added to an iPhone's home screen opens full-screen, like
+  an app. The voice now plays from the loudspeaker instead of the quiet earpiece: while
+  they talk, the microphone rests. The install guide has a new **On an iPhone** part.
+- **Android release signing.** `android/make_release_key.py` makes the key that signs the
+  Android app's releases and stores it as GitHub secrets, for whoever publishes it.
+
 ## 1.2.0 (2026-12-07)
 
 Kindred away from home, a model that recovers by itself, your own topics and shorter replies.

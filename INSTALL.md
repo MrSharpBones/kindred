@@ -393,6 +393,22 @@ To get a Kindred icon on your phone, choose **Add to Home Screen** in the browse
 menu. Keep Kindred open on your computer while you use your phone. The companion stays
 on, even after a restart, until you turn it off in the same place.
 
+**On an iPhone:**
+
+- Open the code's link in **Safari**. To add the icon, tap the **Share** button, then
+  **Add to Home Screen**, and keep **Open as Web App** on if it's offered. The icon then
+  opens Kindred full-screen, like an app, and stays paired.
+- Allow the microphone when asked. Kindred plays the voice from the loudspeaker: while
+  they talk, it rests the microphone, because an iPhone plays a page's sound through the
+  quiet earpiece while the microphone is open. With **Interrupt by talking** on, the
+  microphone stays open, so use headphones.
+- An iPhone stops a web page from listening when the screen locks or you switch to
+  another app. Keep Kindred in front while you talk.
+- If the home-screen icon only shows an error about the connection, use the trusted
+  certificate under **Away from home** (see
+  [Using Kindred away from home](#using-kindred-away-from-home)), with Tailscale on the
+  iPhone: the page then opens with no warning at all, at home too.
+
 **Who can use it:** only phones that scanned the code. Anyone else on your Wi-Fi gets a
 page asking them to scan it. To lock out every phone, choose **Disconnect all phones**,
 then scan the new code to pair yours again. While the companion is off, Kindred can only
