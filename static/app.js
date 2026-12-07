@@ -867,17 +867,20 @@ function openModal(html) {
 function closeModal() { $('#modal').classList.add('hidden'); }
 const LOADING = msg => `<div class="loading"><div class="spinner"></div>${esc(msg)}</div>`;
 
+// The model's **bold** and *italics*, shown as such instead of as asterisks.
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/\*/g, '');
+
 function renderReview(r) {
-  const list = items => items?.length ? `<ul>${items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p class="meta">—</p>';
+  const list = items => items?.length ? `<ul>${items.map(i => `<li>${md(i)}</li>`).join('')}</ul>` : '<p class="meta">—</p>';
   return `
-    <h2>${esc(t('summary'))}</h2><p>${esc(r.summary)}</p>
+    <h2>${esc(t('summary'))}</h2><p>${md(r.summary)}</p>
     <h2>${esc(t('strengths'))}</h2>${list(r.strengths)}
     <h2>${esc(t('mistakes'))}</h2>
     ${r.mistakes?.length ? `<div class="mistakes">${r.mistakes.map(m => `
-      <div class="mistake"><b>${esc(m.pattern)}</b>
+      <div class="mistake"><b>${md(m.pattern)}</b>
         <span class="ex">${esc(m.example)}</span> → <span class="fx">${esc(m.fix)}</span>
         <button class="icon" data-say="${esc(m.fix)}" title="${esc(t('listen'))}">🔊</button>
-        <div class="tip">${esc(m.tip)}</div></div>`).join('')}</div>` : `<p class="meta">${esc(t('noneMistakes'))}</p>`}
+        <div class="tip">${md(m.tip)}</div></div>`).join('')}</div>` : `<p class="meta">${esc(t('noneMistakes'))}</p>`}
     <h2>${esc(t('vocab'))}</h2>
     <div class="vocab">${(r.vocabulary || []).map(v => {
       const word = v.word ?? v.es, meaning = v.meaning ?? v.en;  // older reviews used es/en
