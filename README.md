@@ -91,7 +91,10 @@ Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.
   finish instead of jumping in.
 - **Session review.** At the end, you get a summary of your mistakes, new vocabulary
   and what to work on.
-- **Self-healing.** If LM Studio drops the model, the app reloads it and carries on.
+- **Self-healing.** If LM Studio closes, drops the model or the model stops responding,
+  the app reloads it and carries on with what you last said. If speech recognition
+  fails (say, the graphics driver resets), it reloads that too, and a dropped
+  connection to the voice service is retried.
 - **Phone companion (optional).** Scan a QR code and talk from your phone, Android or
   iPhone, anywhere at home. Your computer still does the work. See
   [Using Kindred on your phone](INSTALL.md#using-kindred-on-your-phone).
@@ -218,6 +221,8 @@ you've turned on API-key authentication in LM Studio's server settings (put the 
 | `lmstudio.model` | The model to load |
 | `lmstudio.context_length` | How much conversation the model can see at once. 32768 is the default |
 | `lmstudio.auto_start` | Start LM Studio's server and load the model automatically |
+| `lmstudio.first_words_seconds` | How long a reply may take to start before the model counts as stuck and is reloaded. 120 is the default; raise it on a slow computer |
+| `lmstudio.next_words_seconds` | How long a reply may pause partway before the model counts as stuck. 45 is the default |
 | `whisper.model` | Speech-recognition size: `base`, `small` or `medium`. Bigger is more accurate but slower |
 | `whisper.device` | `cpu`, or `cuda` if you have spare GPU memory |
 | `student_gender` | `masculino` or `femenino`, for how Spanish and French speakers address you. You can also change this on the start screen |
@@ -253,7 +258,9 @@ Your data stays in the project folder and is excluded from git:
 - `memories/` holds what each person remembers about you. "Forget everything" on
   the start screen clears it.
 - `sessions/` holds your conversation transcripts.
-- `logs/` holds diagnostics.
+- `logs/` holds diagnostics: `server.log` records when the model and speech
+  recognition start, fail and recover (never what anyone said), and `client.log`
+  records microphone problems.
 
 ## Privacy
 
