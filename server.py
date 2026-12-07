@@ -31,8 +31,10 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import openai
 from openai import AsyncOpenAI, OpenAI
 
+import away
 import characters
 import companion
 import langs
@@ -84,9 +86,42 @@ def load_config() -> dict:
 
 CFG = load_config()
 LM = CFG["lmstudio"]
-llm = AsyncOpenAI(base_url=LM["url"], api_key=LM["api_key"])
+llm = AsyncOpenAI(base_url=LM["url"], api_key=LM["api_key"], max_retries=1)
 MODEL_ID = LM["model"]
 NO_THINK = {"reasoning_effort": "none"}  # Gemma 4 otherwise "thinks" for seconds first
+
+# How long a reply may take before the model counts as stuck (it's then reloaded).
+# The first words can be slow (the model reads the whole conversation first, and may
+# be finishing another request); after that, words come several times a second.
+FIRST_WORDS_SECONDS = float(LM.get("first_words_seconds", 120))
+NEXT_WORDS_SECONDS = float(LM.get("next_words_seconds", 45))
+
+
+def answer_seconds(max_tokens: int) -> float:
+    """The time allowed for a whole (not streamed) answer of up to max_tokens."""
+    return FIRST_WORDS_SECONDS + max_tokens * 0.2
+
+
+# ── Event log: logs/server.log ────────────────────────────────────────────────
+# Model and speech-recognition events (starting, ready, errors, recoveries), so
+# there's something to look at after a crash. Never what anyone said.
+
+LOGS = ROOT / "logs"
+_log_lock = threading.Lock()
+
+
+def log(tag: str, msg: str):
+    print(f"[{tag}] {msg}")
+    try:
+        with _log_lock:
+            LOGS.mkdir(exist_ok=True)
+            f = LOGS / "server.log"
+            if f.exists() and f.stat().st_size > 1_000_000:
+                f.replace(LOGS / "server.old.log")
+            with f.open("a", encoding="utf-8") as fh:
+                fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} [{tag}] {msg}\n")
+    except OSError:
+        pass  # logging must never break the app
 
 # Voices per language: the pack's list, plus each person's own regional voice.
 VOICES = {code: list(pack.VOICES) for code, pack in langs.PACKS.items()}
@@ -106,8 +141,10 @@ STATUS_TEXT = {
     "warming": "Warming up the model…",
     "ready": "{arg} ready",
     "restarting": "LM Studio closed; reloading the model…",
+    "hung": "The model stopped responding; reloading it…",
     "error": "LM Studio error: {arg}",
     "stt_loading": "Loading Whisper ({arg})…",
+    "stt_reloading": "Speech recognition stopped; reloading Whisper…",
     "stt_ready": "Whisper {arg} ready",
     "stt_error": "Whisper error: {arg}",
 }
@@ -155,7 +192,9 @@ def run_lms(lms: str, *args, timeout=900) -> subprocess.CompletedProcess:
     )
 
 
-def start_llm():
+def start_llm(reload: bool = False):
+    """Start LM Studio's server and load the model if needed. reload: unload it first
+    even if it's loaded (it stopped responding)."""
     global MODEL_ID
     try:
         lms = find_lms()
@@ -171,6 +210,11 @@ def start_llm():
             except json.JSONDecodeError:
                 pass
             match = [m for m in loaded if LM["model"] in (m.get("modelKey"), m.get("identifier"))]
+            if match and reload:
+                set_status("llm", "hung")
+                log("LLM", f"unloading {match[0]['identifier']} to load it again")
+                run_lms(lms, "unload", match[0]["identifier"], timeout=120)
+                match = []
             if match and (match[0].get("contextLength") or 0) < LM["context_length"]:
                 # loaded with a smaller context than configured: reload it
                 set_status("llm", "ctx_widen", LM["context_length"])
@@ -190,7 +234,8 @@ def start_llm():
 
         # Wait for the API and warm the model up so the first reply is fast.
         set_status("llm", "warming")
-        client = OpenAI(base_url=LM["url"], api_key=LM["api_key"])
+        client = OpenAI(base_url=LM["url"], api_key=LM["api_key"],
+                        timeout=FIRST_WORDS_SECONDS, max_retries=0)
         last_err = None
         for _ in range(60):
             try:
@@ -199,7 +244,7 @@ def start_llm():
                     messages=[{"role": "user", "content": "Hola"}],
                 )
                 set_status("llm", "ready", MODEL_ID, state="ready")
-                print(f"[LLM] {MODEL_ID} ready")
+                log("LLM", f"{MODEL_ID} ready")
                 return
             except Exception as e:  # server still starting, or model not loaded
                 last_err = e
@@ -207,7 +252,7 @@ def start_llm():
         raise RuntimeError(str(last_err))
     except Exception as e:
         set_status("llm", "error", e, state="error")
-        print(f"[LLM] ERROR: {e}")
+        log("LLM", f"ERROR: {e}")
 
 
 def llm_state() -> str:
@@ -233,58 +278,141 @@ def llm_state() -> str:
 _recovering = threading.Lock()
 
 
-def recover_llm(reason: str):
-    """LM Studio quit or dropped the model: start it again and reload (one at a time)."""
+def recover_llm(reason: str, reload: bool = False):
+    """LM Studio quit, dropped the model, or the model got stuck: start it again and
+    reload (one recovery at a time)."""
     if not _recovering.acquire(blocking=False):
         return
     try:
-        print(f"[LLM] {reason}: restarting LM Studio and reloading the model")
-        set_status("llm", "restarting", state="starting")
-        start_llm()
+        log("LLM", f"{reason}: restarting LM Studio and reloading the model")
+        set_status("llm", "hung" if reload else "restarting", state="starting")
+        start_llm(reload=reload)
     finally:
         _recovering.release()
 
 
+MODEL_RESTARTING = "The model stopped; it's restarting. Try again in a minute."
+
+
+class ModelRestarting(Exception):
+    """The model failed and is being brought back; the page should wait and try again."""
+
+
+async def model_failed(what: str, e: Exception) -> bool:
+    """A request to the model failed: if LM Studio is gone, the model unloaded, or it
+    stopped responding, start bringing it back. Returns whether a recovery started
+    (or one already is), so the caller can tell the page to wait rather than give up."""
+    if _recovering.locked() or status["llm"] == "starting":
+        return True
+    if not LM.get("auto_start"):
+        return False
+    stuck = isinstance(e, (asyncio.TimeoutError, TimeoutError, openai.APITimeoutError))
+    state = await asyncio.to_thread(llm_state)
+    if state == "loaded" and not stuck:
+        return False  # an ordinary error (say, a bad request): nothing to recover from
+    if stuck and state == "loaded":
+        reason, reload = f"{what}: the model stopped responding", True
+    else:
+        reason, reload = f"{what} failed, model {state}", False
+    threading.Thread(target=recover_llm, args=(reason, reload), daemon=True).start()
+    return True
+
+
+async def ask_model(what: str, max_tokens: int, **kwargs):
+    """One (not streamed) request to the model, with a time limit. If the model is gone
+    or stuck, it's brought back and ModelRestarting is raised."""
+    if _recovering.locked():
+        raise ModelRestarting()
+    try:
+        return await asyncio.wait_for(
+            llm.chat.completions.create(model=MODEL_ID, max_tokens=max_tokens,
+                                        extra_body=NO_THINK, **kwargs),
+            answer_seconds(max_tokens))
+    except Exception as e:
+        if await model_failed(what, e):
+            raise ModelRestarting() from e
+        raise
+
+
 def watchdog():
-    """Keep an eye on LM Studio; bring the model back if it disappears."""
-    misses, since_error = 0, 0
+    """Keep an eye on LM Studio; bring the model back if it disappears. (A model that's
+    loaded but stuck is caught by the time limits on requests instead.)"""
+    misses, since_error, since_stt = 0, 0, 0
     while True:
         time.sleep(10)
-        if not LM.get("auto_start") or _recovering.locked():
-            continue
-        if status["llm"] == "error":  # a failed start: try again every minute
-            since_error += 10
-            if since_error >= 60:
-                since_error = 0
-                threading.Thread(target=recover_llm, args=("retry after error",), daemon=True).start()
-            continue
-        if status["llm"] != "ready":
-            continue
-        state = llm_state()
-        misses = misses + 1 if state != "loaded" else 0
-        if misses >= 2:  # two checks in a row (~20 s), so a brief hiccup doesn't trigger it
-            misses = 0
-            recover_llm(f"model {state}")
+        try:
+            # Whisper failed to load (or reload): try again every few minutes.
+            if status["stt"] == "error" and not _stt_loading.locked():
+                since_stt += 10
+                if since_stt >= 300:
+                    since_stt = 0
+                    threading.Thread(target=reload_stt, args=("retry after error",), daemon=True).start()
+            if not LM.get("auto_start") or _recovering.locked():
+                continue
+            if status["llm"] == "error":  # a failed start: try again every minute
+                since_error += 10
+                if since_error >= 60:
+                    since_error = 0
+                    threading.Thread(target=recover_llm, args=("retry after error",), daemon=True).start()
+                continue
+            if status["llm"] != "ready":
+                continue
+            state = llm_state()
+            misses = misses + 1 if state != "loaded" else 0
+            if misses >= 2:  # two checks in a row (~20 s), so a brief hiccup doesn't trigger it
+                misses = 0
+                recover_llm(f"model {state}")
+        except Exception as e:  # noqa: BLE001 - the watchdog must keep running
+            log("WATCHDOG", f"error: {e!r}")
 
 
-def start_stt():
+_stt_loading = threading.Lock()
+_stt_failures: list[float] = []  # when transcribing failed lately
+
+
+def start_stt(force_cpu: bool = False):
     global stt_model
-    from faster_whisper import WhisperModel
-
-    w = CFG["whisper"]
-    set_status("stt", "stt_loading", w["model"])
-    try:
-        model = WhisperModel(w["model"], device=w["device"], compute_type=w["compute_type"])
-    except Exception as e:
-        if w["device"] == "cpu":
+    with _stt_loading:
+        w = CFG["whisper"]
+        device, compute = ("cpu", "int8") if force_cpu else (w["device"], w["compute_type"])
+        set_status("stt", "stt_loading", w["model"])
+        try:
+            from faster_whisper import WhisperModel
+            try:
+                model = WhisperModel(w["model"], device=device, compute_type=compute)
+                warm_up(model)
+            except Exception as e:
+                if device == "cpu":
+                    raise
+                log("STT", f"{device} failed ({e}); falling back to CPU")
+                model = WhisperModel(w["model"], device="cpu", compute_type="int8")
+                warm_up(model)
+        except Exception as e:
             set_status("stt", "stt_error", e, state="error")
+            log("STT", f"ERROR: {e}")
             return
-        print(f"[STT] {w['device']} failed ({e}); falling back to CPU")
-        model = WhisperModel(w["model"], device="cpu", compute_type="int8")
-    list(model.transcribe(np.zeros(16000, dtype=np.float32), language="es")[0])  # warm-up
-    stt_model = model
-    set_status("stt", "stt_ready", w["model"], state="ready")
-    print(f"[STT] Whisper {w['model']} ready")
+        stt_model = model
+        set_status("stt", "stt_ready", w["model"], state="ready")
+        log("STT", f"Whisper {w['model']} ready")
+
+
+def warm_up(model):
+    list(model.transcribe(np.zeros(16000, dtype=np.float32), language="es")[0])
+
+
+def reload_stt(reason: str):
+    """Whisper failed (say, the graphics driver reset): load it again. If it fails
+    twice within ten minutes on the graphics card, use the processor instead."""
+    global stt_model
+    if _stt_loading.locked():
+        return
+    now = time.time()
+    _stt_failures[:] = [t for t in _stt_failures if now - t < 600] + [now]
+    force_cpu = len(_stt_failures) >= 2 and CFG["whisper"]["device"] != "cpu"
+    log("STT", f"{reason}: reloading Whisper" + (" on the processor" if force_cpu else ""))
+    stt_model = None
+    set_status("stt", "stt_reloading", state="starting")
+    start_stt(force_cpu=force_cpu)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -293,8 +421,8 @@ def start_stt():
 HALLUCINATIONS = tuple(h for pack in langs.PACKS.values() for h in pack.HALLUCINATIONS)
 
 
-def _transcribe(audio: np.ndarray, lang: str) -> str:
-    segments, _ = stt_model.transcribe(
+def _transcribe(model, audio: np.ndarray, lang: str) -> str:
+    segments, _ = model.transcribe(
         audio, language=langs.get(lang).WHISPER, beam_size=CFG["whisper"]["beam_size"],
         condition_on_previous_text=False, vad_filter=False,
     )
@@ -369,9 +497,9 @@ def split_ready(buf: str, min_len: int) -> tuple[list[str], str]:
     return out, buf[start:]
 
 
-async def llm_json(system: str, user: str, schema: dict, max_tokens=600) -> dict:
-    r = await llm.chat.completions.create(
-        model=MODEL_ID, temperature=0.2, max_tokens=max_tokens, extra_body=NO_THINK,
+async def llm_json(system: str, user: str, schema: dict, max_tokens=600, what="request") -> dict:
+    r = await ask_model(
+        what, max_tokens, temperature=0.2,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
         response_format={"type": "json_schema",
                          "json_schema": {"name": "out", "strict": True, "schema": schema}},
@@ -437,6 +565,9 @@ async def phone_pairing(request: Request, call_next):
     if path.startswith(PHONE_OPEN_PATHS):
         return await call_next(request)
     pair = request.query_params.get("pair")
+    paired = companion.token_ok(pair) or companion.token_ok(request.cookies.get(companion.COOKIE))
+    if paired and request.client and away.is_tailnet(request.client.host):
+        phone["ts_seen"] = time.time()  # proof that away-from-home works: shown as a ✓
     if companion.token_ok(pair):
         response = await call_next(request)
         response.set_cookie(companion.COOKIE, pair, max_age=400 * 86400, httponly=True,
@@ -454,8 +585,62 @@ class _PhoneServer(uvicorn.Server):
         return contextlib.nullcontext()  # Ctrl+C is handled by the main server
 
 
-phone = {"server": None, "task": None, "error": "", "watch": None}
+phone = {"server": None, "task": None, "error": "", "watch": None, "ts_seen": 0.0}
 announcer = companion.Announcer()
+awake = away.Awake()
+# Tailscale's state, asked at most every few seconds (it runs a command).
+tailscale = {"at": 0.0, "info": {"installed": False, "running": False, "state": ""}}
+# The trusted certificate for the ts.net name, when turned on and available.
+ts_tls = {"ctx": None, "name": "", "state": ""}
+
+
+async def ts_info(fresh: bool = False) -> dict:
+    if fresh or time.monotonic() - tailscale["at"] > 5:
+        tailscale["info"] = await asyncio.to_thread(away.status)
+        tailscale["at"] = time.monotonic()
+    return tailscale["info"]
+
+
+def tls_context(config, default):
+    """The phone server's TLS: Kindred's own certificate, except when a browser asks
+    for this computer's ts.net name and a trusted Tailscale certificate is on."""
+    ctx = default()
+
+    def pick(sock, server_name, _ctx):
+        if server_name and ts_tls["ctx"] and server_name.lower() == ts_tls["name"]:
+            sock.context = ts_tls["ctx"]
+
+    ctx.sni_callback = pick
+    return ctx
+
+
+async def refresh_ts_cert():
+    """Loads (or drops) the trusted Tailscale certificate to match the setting."""
+    import ssl
+    if not companion.load()["ts_cert"]:
+        ts_tls.update(ctx=None, name="", state="")
+        return
+    info = await ts_info(fresh=True)
+    problem = await asyncio.to_thread(away.fetch_cert, info, companion.DIR)
+    if problem:
+        ts_tls.update(ctx=None, name="", state=problem)
+        return
+    cert, key = away.ts_cert_paths(companion.DIR)
+    try:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(str(cert), str(key))
+    except (OSError, ssl.SSLError):
+        ts_tls.update(ctx=None, name="", state="failed")
+        return
+    ts_tls.update(ctx=ctx, name=info["dns"].lower(), state="on")
+
+
+def update_awake():
+    """Holds the computer awake while the companion runs, if that option is on."""
+    if phone["server"] and companion.load()["keep_awake"]:
+        awake.hold()
+    else:
+        awake.let_go()
 
 
 async def watch_address():
@@ -483,7 +668,7 @@ async def start_phone():
         phone["error"] = f"port {PHONE_PORT}: {e.strerror or e}"
         print(f"  Couldn't start the phone companion on {phone['error']}")
         return
-    config = uvicorn.Config(app, ssl_certfile=str(cert), ssl_keyfile=str(key),
+    config = uvicorn.Config(app, ssl_certfile=str(cert), ssl_keyfile=str(key), ssl_context_factory=tls_context,
                             lifespan="off", log_level="warning")
     server = _PhoneServer(config)
     phone["server"] = server
@@ -492,6 +677,8 @@ async def start_phone():
     print(f"  Phone companion on: https://{ip or '<this computer>'}:{PHONE_PORT}")
     await announcer.start(ip, PHONE_PORT)
     phone["watch"] = asyncio.create_task(watch_address())
+    update_awake()
+    asyncio.create_task(refresh_ts_cert())
 
 
 async def stop_phone():
@@ -500,6 +687,7 @@ async def stop_phone():
     if watch:
         watch.cancel()
     await announcer.stop()
+    awake.let_go()
     if server:
         server.should_exit = True
         with contextlib.suppress(Exception):
@@ -519,15 +707,87 @@ def phone_state() -> dict:
     out = {"available": companion.available(), "enabled": settings["enabled"], "running": running,
            "error": phone["error"], "network": bool(ip), "address": f"https://{ip}:{PHONE_PORT}" if ip else ""}
     if running and ip:
-        out["qr"] = companion.qr_svg(companion.pair_url(ip, PHONE_PORT))
+        out["qr"] = companion.qr_svg(companion.pair_url(ip, PHONE_PORT, away.address(tailscale["info"])))
     return out
 
 
+def away_state() -> dict:
+    """The "Away from home" checks, for the phone panel."""
+    info = tailscale["info"]
+    settings = companion.load()
+    ts_addr = away.address(info)
+    # With a trusted certificate on, browsers must use the ts.net name it's for.
+    host = ts_tls["name"] if ts_tls["ctx"] else ts_addr
+    out = {
+        "platform": "windows" if sys.platform == "win32" else "mac" if sys.platform == "darwin" else "linux",
+        "installed": bool(info.get("installed")),
+        "running": bool(info.get("running")),
+        "state": info.get("state", ""),
+        "address": ts_addr,
+        "dns": info.get("dns", ""),
+        "tailnet": info.get("tailnet", ""),
+        "https_available": bool(info.get("dns")) and info.get("dns") in info.get("cert_domains", []),
+        "phone_seen": bool(phone["ts_seen"]),
+        "keep_awake": settings["keep_awake"],
+        "awake_held": awake.held,
+        "awake_supported": away.Awake.supported(),
+        "ts_cert": settings["ts_cert"],
+        "ts_cert_state": ts_tls["state"],
+        "firewall": {"category": "", "allowed": None},
+    }
+    if info.get("running") and phone["server"]:
+        url = f"https://{host}:{PHONE_PORT}/?pair={settings['token']}"
+        out["url"] = url
+        out["qr"] = companion.qr_svg(url)
+    return out
+
+
+@app.get("/api/companion/away")
+async def companion_away_get(request: Request):
+    local_only(request)
+    await ts_info()
+    out = away_state()
+    if out["running"] and sys.platform == "win32":
+        out["firewall"] = await asyncio.to_thread(away.windows_firewall, PHONE_PORT)
+    return out
+
+
+@app.post("/api/companion/away")
+async def companion_away_set(request: Request):
+    """Body: {"action": "install"|"sign_in"|"firewall"}, {"keep_awake": bool} or {"ts_cert": bool}."""
+    local_only(request)
+    body = await request.json()
+    result = {}
+    action = body.get("action")
+    if action == "install":
+        result = await asyncio.to_thread(away.install)
+    elif action == "sign_in":
+        result = await asyncio.to_thread(away.sign_in)
+    elif action == "firewall" and sys.platform == "win32":
+        await asyncio.to_thread(away.allow_through_firewall, PHONE_PORT)
+        result = {"started": "firewall"}
+    if "keep_awake" in body:
+        companion.set_option("keep_awake", body["keep_awake"])
+        update_awake()
+    if "ts_cert" in body:
+        companion.set_option("ts_cert", body["ts_cert"])
+        await refresh_ts_cert()
+    await ts_info(fresh=True)
+    return {**away_state(), "result": result}
+
+
 @app.get("/api/companion/hello")
-async def companion_hello():
-    """Lets the app check it reached Kindred, and which computer, before pairing."""
-    return {"app": "kindred", "v": companion.PROTOCOL, "id": companion.load()["id"],
-            "name": companion.computer_name(), "version": VERSION}
+async def companion_hello(request: Request):
+    """Lets the app check it reached Kindred, and which computer, before pairing.
+
+    A paired app (sending its secret as X-Kindred-Pair) also gets alt, the Tailscale
+    address, so it learns it even if Tailscale was set up after the code was scanned.
+    """
+    out = {"app": "kindred", "v": companion.PROTOCOL, "id": companion.load()["id"],
+           "name": companion.computer_name(), "version": VERSION}
+    if companion.token_ok(request.headers.get("x-kindred-pair")):
+        out["alt"] = away.address(await ts_info())
+    return out
 
 
 @app.get("/api/companion")
@@ -535,6 +795,7 @@ async def companion_get(request: Request):
     local_only(request)
     if phone["server"] and not phone["server"].started:
         await asyncio.sleep(0.5)  # it was just started: give it a moment
+    await ts_info()
     return phone_state()
 
 
@@ -608,14 +869,23 @@ async def options(request: Request):
 @app.post("/api/transcribe")
 async def transcribe(request: Request):
     if stt_model is None:
-        raise HTTPException(503, "Whisper is still loading")
+        raise HTTPException(503, "Whisper is still loading" if status["stt_code"] != "stt_reloading"
+                            else "Speech recognition stopped; it's reloading. Try again in a moment.")
     lang = request.query_params.get("lang") or langs.DEFAULT
     body = await request.body()
     audio = np.frombuffer(body, dtype=np.float32)
     if audio.size < 16000 * 0.3:
         return {"text": ""}
     t = time.time()
-    text = await asyncio.to_thread(_transcribe, audio, lang)
+    model = stt_model
+    try:
+        text = await asyncio.to_thread(_transcribe, model, audio, lang)
+    except Exception as e:
+        # Whisper broke (say, the graphics driver reset): load it again in the background.
+        if stt_model is model:
+            log("STT", f"transcribing failed: {e!r}")
+            threading.Thread(target=reload_stt, args=("transcribing failed",), daemon=True).start()
+        raise HTTPException(503, "Speech recognition stopped; it's reloading. Try again in a moment.")
     print(f"[STT] {audio.size / 16000:.1f}s audio -> {time.time() - t:.2f}s: {text}")
     return {"text": text}
 
@@ -644,12 +914,24 @@ async def chat(req: dict):
 
     async def gen():
         buf, full, first = "", "", True
+        stream = None
         try:
-            stream = await llm.chat.completions.create(
+            if _recovering.locked():
+                raise ModelRestarting()
+            # Time limits, so a stuck model is noticed (and reloaded) instead of the
+            # reply hanging: one for the first words, a shorter one between words.
+            stream = await asyncio.wait_for(llm.chat.completions.create(
                 model=MODEL_ID, messages=messages, stream=True,
                 temperature=0.8, max_tokens=400, extra_body=NO_THINK,
-            )
-            async for chunk in stream:
+            ), FIRST_WORDS_SECONDS)
+            chunks = stream.__aiter__()
+            limit = FIRST_WORDS_SECONDS
+            while True:
+                try:
+                    chunk = await asyncio.wait_for(chunks.__anext__(), limit)
+                except StopAsyncIteration:
+                    break
+                limit = NEXT_WORDS_SECONDS
                 if not chunk.choices:
                     continue
                 delta = chunk.choices[0].delta.content
@@ -672,13 +954,15 @@ async def chat(req: dict):
                 yield sse({"type": "sentence", "text": buf.strip()})
             yield sse({"type": "done", "text": full.strip()})
         except Exception as e:
-            state = await asyncio.to_thread(llm_state)
-            if state != "loaded" and LM.get("auto_start"):
-                # LM Studio is gone: bring it back; the page waits and asks again
-                threading.Thread(target=recover_llm, args=(f"chat failed, model {state}",), daemon=True).start()
+            if isinstance(e, ModelRestarting) or await model_failed("reply", e):
+                # the model is coming back: the page waits and asks again
                 yield sse({"type": "error", "retry": True, "text": "The model closed; restarting it…"})
             else:
-                yield sse({"type": "error", "text": str(e)})
+                yield sse({"type": "error", "text": str(e) or type(e).__name__})
+        finally:
+            if stream is not None:
+                with contextlib.suppress(Exception):
+                    await stream.close()
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache"})
@@ -696,14 +980,27 @@ async def tts(req: dict):
     pitch = req.get("pitch") or "+0Hz"
     if not re.fullmatch(r"[+-]\d{1,2}Hz", pitch):
         pitch = "+0Hz"
+    # Microsoft's voice service is online: on a network hiccup, try once more.
+    for attempt in (1, 2):
+        try:
+            audio = await asyncio.wait_for(speak(text, voice, rate, pitch), 20)
+            if audio:
+                return Response(audio, media_type="audio/mpeg")
+            err = "no audio came back"
+        except Exception as e:  # noqa: BLE001
+            err = str(e) or type(e).__name__
+        if attempt == 1:
+            await asyncio.sleep(0.5)
+    log("TTS", f"voice failed twice: {err}")
+    raise HTTPException(502, f"edge-tts: {err}")
+
+
+async def speak(text: str, voice: str, rate: str, pitch: str) -> bytes:
     audio = bytearray()
-    try:
-        async for chunk in edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).stream():
-            if chunk["type"] == "audio":
-                audio.extend(chunk["data"])
-    except Exception as e:
-        raise HTTPException(502, f"edge-tts: {e}")
-    return Response(bytes(audio), media_type="audio/mpeg")
+    async for chunk in edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).stream():
+        if chunk["type"] == "audio":
+            audio.extend(chunk["data"])
+    return bytes(audio)
 
 
 @app.post("/api/correct")
@@ -717,9 +1014,11 @@ async def correct(req: dict):
             + f"Learner said, in {v['target']}: «{text}»")
     system = prompts.CORRECTION_SYSTEM.format(**v)
     try:
-        return await llm_json(system, user, prompts.CORRECTION_SCHEMA, max_tokens=300)
+        return await llm_json(system, user, prompts.CORRECTION_SCHEMA, max_tokens=300, what="correction")
+    except ModelRestarting:
+        raise HTTPException(503, MODEL_RESTARTING)
     except Exception as e:
-        raise HTTPException(502, str(e))
+        raise HTTPException(502, str(e) or type(e).__name__)
 
 
 @app.post("/api/log")
@@ -752,9 +1051,12 @@ async def translate(req: dict):
     else:
         messages = [{"role": "system", "content": prompts.TRANSLATE_TEXT.format(**v)},
                     {"role": "user", "content": text}]
-    r = await llm.chat.completions.create(
-        model=MODEL_ID, messages=messages, temperature=0.1, max_tokens=300, extra_body=NO_THINK,
-    )
+    try:
+        r = await ask_model("translation", 300, messages=messages, temperature=0.1)
+    except ModelRestarting:
+        raise HTTPException(503, MODEL_RESTARTING)
+    except Exception as e:
+        raise HTTPException(502, str(e) or type(e).__name__)
     return {"translation": (r.choices[0].message.content or "").strip().strip('"')}
 
 
@@ -831,9 +1133,11 @@ async def review(req: dict):
     native = req.get("native") or settings.get("native")
     system = prompts.REVIEW_SYSTEM.format(**helper_vars({**settings, "native": native}, char), partner=partner)
     try:
-        result = await llm_json(system, user, prompts.REVIEW_SCHEMA, max_tokens=1500)
+        result = await llm_json(system, user, prompts.REVIEW_SCHEMA, max_tokens=1500, what="review")
+    except ModelRestarting:
+        raise HTTPException(503, MODEL_RESTARTING)
     except Exception as e:
-        raise HTTPException(502, str(e))
+        raise HTTPException(502, str(e) or type(e).__name__)
     data["review"] = result
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return result
@@ -897,7 +1201,7 @@ async def remember_session(path: Path) -> str | None:
     system = L.MEMORY_SYSTEM.format(name=char["name"], short=char["short"],
                                           max_facts=MEM_CAPS["about_student"], max_told=MEM_CAPS["told_student"])
     t = time.time()
-    new = await llm_json(system, user, prompts.MEMORY_SCHEMA, max_tokens=3000)
+    new = await llm_json(system, user, prompts.MEMORY_SCHEMA, max_tokens=3000, what="memory")
     for k in ("about_student", "told_student", "follow_ups"):
         new[k] = new.get(k, [])[:MEM_CAPS[k]]
     first_time = d.get("memorized_len", 0) == 0
@@ -913,7 +1217,7 @@ async def remember_session(path: Path) -> str | None:
     latest = json.loads(path.read_text(encoding="utf-8"))
     latest["memorized_len"] = len(hist)
     path.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[MEM] {char['short']} remembered {path.stem} ({time.time() - t:.1f}s)")
+    log("MEM", f"{char['short']} remembered {path.stem} ({time.time() - t:.1f}s)")
     return cid
 
 
@@ -933,8 +1237,11 @@ async def sync_memories(only: str | None = None, skip: str | None = None) -> lis
                     continue
                 if _needs_memory(d) and (r := await remember_session(p)):
                     done.append(r)
+            except ModelRestarting:
+                log("MEM", f"{p.stem}: the model is restarting; will try again later")
+                break
             except Exception as e:
-                print(f"[MEM] {p.stem}: {e}")
+                log("MEM", f"{p.stem}: {e!r}")
     return done
 
 

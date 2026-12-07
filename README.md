@@ -94,10 +94,16 @@ Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.
 - **Session review.** At the end, you get a full breakdown of the conversation: a
   summary, what you did well, your mistakes grouped into patterns with fixes and tips,
   new vocabulary and what to work on next time. Every review is saved in your history.
-- **Self-healing.** If LM Studio drops the model, the app reloads it and carries on.
+- **Self-healing.** If LM Studio closes, drops the model or the model stops responding,
+  the app reloads it and carries on with what you last said. If speech recognition
+  fails (say, the graphics driver resets), it reloads that too, and a dropped
+  connection to the voice service is retried.
 - **Phone companion (optional).** Scan a QR code and talk from your phone, Android or
   iPhone, anywhere at home. Your computer still does the work. See
   [Using Kindred on your phone](INSTALL.md#using-kindred-on-your-phone).
+- **Away from home (optional).** With the free Tailscale app on your computer and phone,
+  the companion works anywhere, with no server in between. Kindred guides each step.
+  See [Using Kindred away from home](INSTALL.md#using-kindred-away-from-home).
 
 ## What to expect
 
@@ -231,6 +237,8 @@ you've turned on API-key authentication in LM Studio's server settings (put the 
 | `lmstudio.model` | The model to load |
 | `lmstudio.context_length` | How much conversation the model can see at once. 32768 is the default |
 | `lmstudio.auto_start` | Start LM Studio's server and load the model automatically |
+| `lmstudio.first_words_seconds` | How long a reply may take to start before the model counts as stuck and is reloaded. 120 is the default; raise it on a slow computer |
+| `lmstudio.next_words_seconds` | How long a reply may pause partway before the model counts as stuck. 45 is the default |
 | `whisper.model` | Speech-recognition size: `base`, `small` or `medium`. Bigger is more accurate but slower |
 | `whisper.device` | `cpu`, or `cuda` if you have spare GPU memory |
 | `student_gender` | `masculino` or `femenino`, for how Spanish and French speakers address you. You can also change this on the start screen |
@@ -266,7 +274,9 @@ Your data stays in the project folder and is excluded from git:
 - `memories/` holds what each person remembers about you. "Forget everything" on
   the start screen clears it.
 - `sessions/` holds your conversation transcripts.
-- `logs/` holds diagnostics.
+- `logs/` holds diagnostics: `server.log` records when the model and speech
+  recognition start, fail and recover (never what anyone said), and `client.log`
+  records microphone problems.
 
 ## Privacy
 
@@ -280,6 +290,13 @@ Your data stays in the project folder and is excluded from git:
 - **The phone companion is off unless you turn it on.** When it's on, Kindred also
   listens on your home network, over an encrypted connection, and only phones that
   scanned its QR code can use it. Nothing goes through the internet on the way.
+- **Away from home, through Tailscale (optional).** Traffic between your phone and
+  your computer is encrypted end to end between your own devices. Tailscale's servers
+  only coordinate (they help the devices find each other) and can't read it. Kindred
+  has no server of its own. If you turn on the trusted certificate for browsers, your
+  computer's `ts.net` name appears in public certificate logs.
+- **Keeping the computer awake.** While the phone companion is on, Kindred asks the
+  system not to sleep (unless you turn that off). Nothing else changes.
 
 ## How it's built
 

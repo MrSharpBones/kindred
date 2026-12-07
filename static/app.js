@@ -402,7 +402,14 @@ function handleAudio(audio) {
   S.pending++;
   refresh();
   const request = fetch('/api/transcribe?lang=' + encodeURIComponent(target()), { method: 'POST', body: audio })
-    .then(async r => { if (!r.ok) throw new Error((await r.text()) || r.statusText); return r.json(); });
+    .then(async r => {
+      if (!r.ok) {
+        let msg = r.statusText;
+        try { msg = (await r.json()).detail || msg; } catch { /* not json */ }
+        throw new Error(msg);
+      }
+      return r.json();
+    });
   request.catch(() => {});
   S.chain = S.chain.then(async () => {
     let text = '';
@@ -1109,7 +1116,8 @@ function renderPhone(c) {
         <ol>${t('phoneSteps').map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>
         <p class="meta">${esc(t('phoneFirewall'))}</p>
         <div class="phone-actions"><span class="phone-addr">${esc(c.address)}</span>
-          <button type="button" class="secondary" id="phoneUnpair">${esc(t('phoneUnpair'))}</button></div>`;
+          <button type="button" class="secondary" id="phoneUnpair">${esc(t('phoneUnpair'))}</button></div>
+        <section id="away" class="away">${LOADING(t('loading'))}</section>`;
     } else body += LOADING(t('loading'));
   }
   openModal(`<h1>${esc(t('phoneTitle'))}</h1><p class="meta">${esc(t('phoneLead'))}</p>${body}`);
@@ -1122,6 +1130,99 @@ function renderPhone(c) {
     toast(t('phoneUnpaired'), 6000);
   };
   if (c.enabled && !c.running && !c.error && c.network && c.available) setTimeout(() => { if (!$('#modal').classList.contains('hidden') && $('#phoneOn')) openPhone(); }, 1000);
+  if ($('#away')) loadAway();
+}
+
+// ── Away from home (Tailscale) ───────────────────────────────────────────────
+// Live checks, each with a ✓, and a button for the next step. Refreshed every few
+// seconds while the panel is open, so each ✓ appears as soon as the step is done.
+
+let awayTimer = null;
+let awayNote = '';  // what the last button did, shown under the checks
+
+async function loadAway() {
+  clearTimeout(awayTimer);
+  if (!$('#away') || $('#modal').classList.contains('hidden')) return;
+  try { renderAway(await api('/api/companion/away')); } catch (e) { /* try again below */ }
+  awayTimer = setTimeout(loadAway, 4000);
+}
+
+async function changeAway(body) {
+  try {
+    const a = await api('/api/companion/away', body);
+    const r = a.result || {};
+    if (r.command) awayNote = `<p>${esc(t(body.action === 'install' ? 'awayInstallLinux' : 'awaySignInLinux'))}</p><pre class="away-cmd">${esc(r.command)}</pre>`;
+    else if (r.started === 'winget') awayNote = `<p>${esc(t('awayInstalling'))}</p>`;
+    else if (r.started === 'firewall') awayNote = `<p>${esc(t('awayFirewallStarted'))}</p>`;
+    else if (r.opened) awayNote = `<p>${esc(t(body.action === 'install' ? 'awayOpenedDownload' : 'awaySignInOpened'))}</p>`;
+    else if (r.error) awayNote = `<p>${esc(t('awaySignInNoLink'))}</p>`;
+    renderAway(a);
+  } catch (e) { toast(t('error') + ': ' + e.message, 6000); }
+}
+
+function renderAway(a) {
+  const box = $('#away');
+  if (!box) return;
+  const check = (state, title, body) => `<li class="away-${state}"><span class="away-mark" aria-hidden="true">${
+    state === 'ok' ? '&#10003;' : state === 'warn' ? '!' : '&#9675;'}</span><div><b>${esc(title)}</b>${body}</div></li>`;
+  const btn = (id, label, primary) => `<button type="button" class="${primary ? '' : 'secondary'}" id="${id}">${esc(label)}</button>`;
+  const p = s => `<p>${esc(s)}</p>`;
+
+  let installed = a.installed ? p(t('awayInstalledYes')) : p(t('awayInstalledNo')) + btn('awayInstall', t('awayInstall'), true);
+  let signed;
+  if (a.running) signed = p(a.tailnet ? t('awaySignedInYes', { tailnet: a.tailnet, addr: a.address }) : t('awaySignedInYesNoName', { addr: a.address }));
+  else if (!a.installed) signed = p(t('awaySignInNeeded'));
+  else if (a.state === 'Stopped') signed = p(t('awayStopped'));
+  else signed = p(t('awaySignInNeeded')) + btn('awaySignIn', t('awaySignIn'), true);
+
+  let reachState = a.phone_seen ? 'ok' : 'todo';
+  let reach = a.phone_seen ? p(t('awayReachYes')) : p(t('awayReachSteps'));
+  if (!a.phone_seen && a.running && a.firewall && a.firewall.allowed === false) {
+    reachState = 'warn';
+    reach = p(t('awayFirewall', { category: a.firewall.category || '?' })) + btn('awayFirewall', t('awayFirewallBtn'), true) + reach;
+  }
+
+  let browser = '';
+  if (a.url) {
+    const trusted = a.ts_cert && a.ts_cert_state === 'on';
+    browser = `<div class="phone-pair away-pair"><div class="qr" role="img" aria-label="${esc(t('phoneQr'))}">${a.qr}</div>
+      <div>${p(t('awayBrowser'))}<p class="phone-addr">${esc(a.url.replace(/\?pair=.*/, ''))}</p>
+      ${p(t(trusted ? 'awayBrowserTrusted' : 'awayBrowserWarn'))}</div></div>`;
+  }
+
+  let cert = '';
+  if (a.running) {
+    let note;
+    if (!a.https_available) note = p(t('awayCertNeedsHttps')) + `<p><a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener">${esc(t('awayCertAdmin'))}</a></p>`;
+    else if (a.ts_cert && a.ts_cert_state === 'failed') note = `<p class="phone-warn">${esc(t('awayCertFailed'))}</p>`;
+    else if (a.ts_cert && !a.ts_cert_state) note = p(t('awayCertWorking'));
+    else note = '';
+    cert = `<label class="phone-switch"><input type="checkbox" id="awayCert"${a.ts_cert ? ' checked' : ''}${a.https_available ? '' : ' disabled'}>
+      <span>${esc(t('awayCert'))}</span></label><p class="meta">${esc(t('awayCertNote', { dns: a.dns || '…ts.net' }))}</p>${note}`;
+  }
+
+  const awake = a.awake_supported
+    ? `<label class="phone-switch"><input type="checkbox" id="awayAwake"${a.keep_awake ? ' checked' : ''}>
+        <span>${esc(t('awayAwake'))}</span></label><p class="meta">${esc(t('awayAwakeNote'))}</p>`
+    : `<p class="meta">${esc(t('awayAwakeUnsupported'))}</p>`;
+
+  box.innerHTML = `<h2>${esc(t('awayTitle'))}</h2><p class="meta">${esc(t('awayLead'))}</p>
+    <ul class="away-checks">
+      ${check(a.installed ? 'ok' : 'todo', t('awayInstalled'), installed)}
+      ${check(a.running ? 'ok' : 'todo', t('awaySignedIn'), signed)}
+      ${check(reachState, t('awayReach'), reach)}
+    </ul>
+    ${awayNote ? `<div class="away-note">${awayNote}</div>` : ''}
+    ${browser}${cert}${awake}`;
+
+  const on = (id, fn) => { const el = $('#' + id); if (el) el.onclick = fn; };
+  on('awayInstall', () => changeAway({ action: 'install' }));
+  on('awaySignIn', () => changeAway({ action: 'sign_in' }));
+  on('awayFirewall', () => changeAway({ action: 'firewall' }));
+  const certBox = $('#awayCert');
+  if (certBox) certBox.onchange = () => { certBox.disabled = true; changeAway({ ts_cert: certBox.checked }); };
+  const awakeBox = $('#awayAwake');
+  if (awakeBox) awakeBox.onchange = () => changeAway({ keep_awake: awakeBox.checked });
 }
 
 // First launch: take "your language" from the browser (which follows the system's

@@ -4,8 +4,38 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
-## Unreleased
+## Not released yet
 
+- **Kindred away from home.** With Tailscale, a free app that privately links your own
+  devices, the phone companion works anywhere: on mobile data, at work, at a friend's.
+  **Use on your phone** has a new **Away from home** part that installs Tailscale, signs
+  you in and checks each step with a ✓, including that your phone got through. Your
+  conversations go straight between your devices, encrypted; there's no server in
+  between. The Android app tries your computer's Tailscale address when the home one
+  doesn't answer, and phone browsers (iPhone too) get their own code. See
+  [Using Kindred away from home](INSTALL.md#using-kindred-away-from-home).
+- **No browser warning on the Tailscale address (optional).** If HTTPS certificates are
+  on for your tailnet, Kindred can use a trusted certificate for your computer's
+  `ts.net` name.
+- **Keeps the computer awake** while the phone companion is on, so it can answer your
+  phone. You can turn this off.
+- **Android app 0.2.0**: reaches your computer through Tailscale when you're away, says
+  how to set it up when it can't, and keeps trying by itself.
+- **A stuck model is noticed and reloaded.** If the model stops answering without
+  closing, a reply used to hang for up to ten minutes. Now, if a reply doesn't start
+  within two minutes or stops partway for 45 seconds, Kindred reloads the model and
+  answers once it's back.
+- **Everything recovers, not just replies.** Corrections, translations, the review
+  and memories also bring the model back when it has closed or got stuck, and say
+  to try again in a minute instead of showing an error.
+- **Speech recognition recovers.** If Whisper fails (say, the graphics driver
+  resets), it's reloaded straight away; if it fails again within ten minutes, it
+  moves to the processor. If it can't load at all, Kindred tries again every five
+  minutes.
+- **The voice retries once.** A dropped connection to the voice service no longer
+  skips a sentence.
+- **A log to look at after a crash.** `logs/server.log` records when the model and
+  speech recognition start, fail and recover. It never holds what anyone said.
 - **Your own topic.** Under "What shall we talk about?", choose **Your own topic** and
   write anything: "my trip to Japan", "ordering at a bakery", "my new job". It can be
   a situation to act out, too. Your topic shows in the header and in your history.

@@ -5,6 +5,13 @@
     <!-- The conversation listens through the page, which asks the app for the microphone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- To tell home Wi-Fi from mobile data, and whether Tailscale's VPN is on. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- To offer "Open Tailscale" instead of "Get Tailscale" when it's installed. -->
+    <queries>
+        <package android:name="com.tailscale.ipn" />
+    </queries>
 
     <application
         android:label="@string/app_name"

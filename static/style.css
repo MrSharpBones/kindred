@@ -335,6 +335,18 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 20px; }
 .phone-warn { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 12px; padding: 10px 14px; }
 .modal .phone-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 14px; }
 .phone-addr { font: 13px ui-monospace, monospace; color: var(--muted); }
+.away { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 6px; }
+.away-checks { list-style: none; padding: 0; margin: 14px 0; }
+.away-checks li { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 12px; }
+.away-checks li p { margin: 4px 0 8px; }
+.away-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 700; border: 2px solid var(--line); color: var(--muted); }
+.away-ok .away-mark { background: var(--ok); border-color: var(--ok); color: #fff; }
+.away-warn .away-mark { background: var(--warn-soft); border-color: var(--warn); color: var(--ink); }
+.away-cmd { font: 13px ui-monospace, monospace; background: #fff; border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; white-space: pre-wrap; word-break: break-all; user-select: all; }
+.away-note { margin: 0 0 12px; }
+.away-pair .qr svg { width: 150px; height: 150px; }
 
 /* ── Phones (the companion app) ───────────────────────── */
 @media (max-width: 600px) {
