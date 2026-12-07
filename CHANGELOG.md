@@ -4,7 +4,9 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
-## Not released yet
+## 1.2.0 (2026-12-07)
+
+Kindred away from home, a model that recovers by itself, your own topics and shorter replies.
 
 - **Kindred away from home.** With Tailscale, a free app that privately links your own
   devices, the phone companion works anywhere: on mobile data, at work, at a friend's.
@@ -42,6 +44,8 @@ are kept.
 - **Shorter replies.** A new **Replies** setting, next to the speed, sets how much they
   say each turn: short (one or two sentences), normal (up to four, as before) or
   longer (up to six). It takes effect from the next reply.
+- **Tidier reviews.** The session review shows emphasis in italics instead of
+  asterisks, and the README shows a whole review.
 
 ## 1.1.2 (2026-12-05)
 
