@@ -20,4 +20,8 @@
     <string name="address_title">Kindred’s address</string>
     <string name="address_message">It’s under the code in “Use on your phone” on your computer.</string>
     <string name="mic_denied">Kindred needs the microphone to hear you. You can allow it in the phone’s settings, under Apps → Kindred → Permissions.</string>
+    <string name="ts_away">Away from home? Install Tailscale on this phone and sign in with the same account as on your computer (Kindred on the computer, in “Use on your phone”, shows each step). Kindred then connects by itself.</string>
+    <string name="ts_on_unreachable">Tailscale is on, but your computer doesn’t answer through it. Check that Tailscale is on and signed in on the computer too, with the same account, and that the computer is awake.</string>
+    <string name="ts_get">Get Tailscale</string>
+    <string name="ts_open">Open Tailscale</string>
 </resources>

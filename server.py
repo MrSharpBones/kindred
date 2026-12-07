@@ -34,6 +34,7 @@ from fastapi.staticfiles import StaticFiles
 import openai
 from openai import AsyncOpenAI, OpenAI
 
+import away
 import characters
 import companion
 import langs
@@ -556,6 +557,9 @@ async def phone_pairing(request: Request, call_next):
     if path.startswith(PHONE_OPEN_PATHS):
         return await call_next(request)
     pair = request.query_params.get("pair")
+    paired = companion.token_ok(pair) or companion.token_ok(request.cookies.get(companion.COOKIE))
+    if paired and request.client and away.is_tailnet(request.client.host):
+        phone["ts_seen"] = time.time()  # proof that away-from-home works: shown as a ✓
     if companion.token_ok(pair):
         response = await call_next(request)
         response.set_cookie(companion.COOKIE, pair, max_age=400 * 86400, httponly=True,
@@ -573,8 +577,62 @@ class _PhoneServer(uvicorn.Server):
         return contextlib.nullcontext()  # Ctrl+C is handled by the main server
 
 
-phone = {"server": None, "task": None, "error": "", "watch": None}
+phone = {"server": None, "task": None, "error": "", "watch": None, "ts_seen": 0.0}
 announcer = companion.Announcer()
+awake = away.Awake()
+# Tailscale's state, asked at most every few seconds (it runs a command).
+tailscale = {"at": 0.0, "info": {"installed": False, "running": False, "state": ""}}
+# The trusted certificate for the ts.net name, when turned on and available.
+ts_tls = {"ctx": None, "name": "", "state": ""}
+
+
+async def ts_info(fresh: bool = False) -> dict:
+    if fresh or time.monotonic() - tailscale["at"] > 5:
+        tailscale["info"] = await asyncio.to_thread(away.status)
+        tailscale["at"] = time.monotonic()
+    return tailscale["info"]
+
+
+def tls_context(config, default):
+    """The phone server's TLS: Kindred's own certificate, except when a browser asks
+    for this computer's ts.net name and a trusted Tailscale certificate is on."""
+    ctx = default()
+
+    def pick(sock, server_name, _ctx):
+        if server_name and ts_tls["ctx"] and server_name.lower() == ts_tls["name"]:
+            sock.context = ts_tls["ctx"]
+
+    ctx.sni_callback = pick
+    return ctx
+
+
+async def refresh_ts_cert():
+    """Loads (or drops) the trusted Tailscale certificate to match the setting."""
+    import ssl
+    if not companion.load()["ts_cert"]:
+        ts_tls.update(ctx=None, name="", state="")
+        return
+    info = await ts_info(fresh=True)
+    problem = await asyncio.to_thread(away.fetch_cert, info, companion.DIR)
+    if problem:
+        ts_tls.update(ctx=None, name="", state=problem)
+        return
+    cert, key = away.ts_cert_paths(companion.DIR)
+    try:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(str(cert), str(key))
+    except (OSError, ssl.SSLError):
+        ts_tls.update(ctx=None, name="", state="failed")
+        return
+    ts_tls.update(ctx=ctx, name=info["dns"].lower(), state="on")
+
+
+def update_awake():
+    """Holds the computer awake while the companion runs, if that option is on."""
+    if phone["server"] and companion.load()["keep_awake"]:
+        awake.hold()
+    else:
+        awake.let_go()
 
 
 async def watch_address():
@@ -602,7 +660,7 @@ async def start_phone():
         phone["error"] = f"port {PHONE_PORT}: {e.strerror or e}"
         print(f"  Couldn't start the phone companion on {phone['error']}")
         return
-    config = uvicorn.Config(app, ssl_certfile=str(cert), ssl_keyfile=str(key),
+    config = uvicorn.Config(app, ssl_certfile=str(cert), ssl_keyfile=str(key), ssl_context_factory=tls_context,
                             lifespan="off", log_level="warning")
     server = _PhoneServer(config)
     phone["server"] = server
@@ -611,6 +669,8 @@ async def start_phone():
     print(f"  Phone companion on: https://{ip or '<this computer>'}:{PHONE_PORT}")
     await announcer.start(ip, PHONE_PORT)
     phone["watch"] = asyncio.create_task(watch_address())
+    update_awake()
+    asyncio.create_task(refresh_ts_cert())
 
 
 async def stop_phone():
@@ -619,6 +679,7 @@ async def stop_phone():
     if watch:
         watch.cancel()
     await announcer.stop()
+    awake.let_go()
     if server:
         server.should_exit = True
         with contextlib.suppress(Exception):
@@ -638,15 +699,87 @@ def phone_state() -> dict:
     out = {"available": companion.available(), "enabled": settings["enabled"], "running": running,
            "error": phone["error"], "network": bool(ip), "address": f"https://{ip}:{PHONE_PORT}" if ip else ""}
     if running and ip:
-        out["qr"] = companion.qr_svg(companion.pair_url(ip, PHONE_PORT))
+        out["qr"] = companion.qr_svg(companion.pair_url(ip, PHONE_PORT, away.address(tailscale["info"])))
     return out
 
 
+def away_state() -> dict:
+    """The "Away from home" checks, for the phone panel."""
+    info = tailscale["info"]
+    settings = companion.load()
+    ts_addr = away.address(info)
+    # With a trusted certificate on, browsers must use the ts.net name it's for.
+    host = ts_tls["name"] if ts_tls["ctx"] else ts_addr
+    out = {
+        "platform": "windows" if sys.platform == "win32" else "mac" if sys.platform == "darwin" else "linux",
+        "installed": bool(info.get("installed")),
+        "running": bool(info.get("running")),
+        "state": info.get("state", ""),
+        "address": ts_addr,
+        "dns": info.get("dns", ""),
+        "tailnet": info.get("tailnet", ""),
+        "https_available": bool(info.get("dns")) and info.get("dns") in info.get("cert_domains", []),
+        "phone_seen": bool(phone["ts_seen"]),
+        "keep_awake": settings["keep_awake"],
+        "awake_held": awake.held,
+        "awake_supported": away.Awake.supported(),
+        "ts_cert": settings["ts_cert"],
+        "ts_cert_state": ts_tls["state"],
+        "firewall": {"category": "", "allowed": None},
+    }
+    if info.get("running") and phone["server"]:
+        url = f"https://{host}:{PHONE_PORT}/?pair={settings['token']}"
+        out["url"] = url
+        out["qr"] = companion.qr_svg(url)
+    return out
+
+
+@app.get("/api/companion/away")
+async def companion_away_get(request: Request):
+    local_only(request)
+    await ts_info()
+    out = away_state()
+    if out["running"] and sys.platform == "win32":
+        out["firewall"] = await asyncio.to_thread(away.windows_firewall, PHONE_PORT)
+    return out
+
+
+@app.post("/api/companion/away")
+async def companion_away_set(request: Request):
+    """Body: {"action": "install"|"sign_in"|"firewall"}, {"keep_awake": bool} or {"ts_cert": bool}."""
+    local_only(request)
+    body = await request.json()
+    result = {}
+    action = body.get("action")
+    if action == "install":
+        result = await asyncio.to_thread(away.install)
+    elif action == "sign_in":
+        result = await asyncio.to_thread(away.sign_in)
+    elif action == "firewall" and sys.platform == "win32":
+        await asyncio.to_thread(away.allow_through_firewall, PHONE_PORT)
+        result = {"started": "firewall"}
+    if "keep_awake" in body:
+        companion.set_option("keep_awake", body["keep_awake"])
+        update_awake()
+    if "ts_cert" in body:
+        companion.set_option("ts_cert", body["ts_cert"])
+        await refresh_ts_cert()
+    await ts_info(fresh=True)
+    return {**away_state(), "result": result}
+
+
 @app.get("/api/companion/hello")
-async def companion_hello():
-    """Lets the app check it reached Kindred, and which computer, before pairing."""
-    return {"app": "kindred", "v": companion.PROTOCOL, "id": companion.load()["id"],
-            "name": companion.computer_name(), "version": VERSION}
+async def companion_hello(request: Request):
+    """Lets the app check it reached Kindred, and which computer, before pairing.
+
+    A paired app (sending its secret as X-Kindred-Pair) also gets alt, the Tailscale
+    address, so it learns it even if Tailscale was set up after the code was scanned.
+    """
+    out = {"app": "kindred", "v": companion.PROTOCOL, "id": companion.load()["id"],
+           "name": companion.computer_name(), "version": VERSION}
+    if companion.token_ok(request.headers.get("x-kindred-pair")):
+        out["alt"] = away.address(await ts_info())
+    return out
 
 
 @app.get("/api/companion")
@@ -654,6 +787,7 @@ async def companion_get(request: Request):
     local_only(request)
     if phone["server"] and not phone["server"].started:
         await asyncio.sleep(0.5)  # it was just started: give it a moment
+    await ts_info()
     return phone_state()
 
 

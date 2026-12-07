@@ -98,6 +98,9 @@ Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.
 - **Phone companion (optional).** Scan a QR code and talk from your phone, Android or
   iPhone, anywhere at home. Your computer still does the work. See
   [Using Kindred on your phone](INSTALL.md#using-kindred-on-your-phone).
+- **Away from home (optional).** With the free Tailscale app on your computer and phone,
+  the companion works anywhere, with no server in between. Kindred guides each step.
+  See [Using Kindred away from home](INSTALL.md#using-kindred-away-from-home).
 
 ## What to expect
 
@@ -271,6 +274,13 @@ Your data stays in the project folder and is excluded from git:
 - **The phone companion is off unless you turn it on.** When it's on, Kindred also
   listens on your home network, over an encrypted connection, and only phones that
   scanned its QR code can use it. Nothing goes through the internet on the way.
+- **Away from home, through Tailscale (optional).** Traffic between your phone and
+  your computer is encrypted end to end between your own devices. Tailscale's servers
+  only coordinate (they help the devices find each other) and can't read it. Kindred
+  has no server of its own. If you turn on the trusted certificate for browsers, your
+  computer's `ts.net` name appears in public certificate logs.
+- **Keeping the computer awake.** While the phone companion is on, Kindred asks the
+  system not to sleep (unless you turn that off). Nothing else changes.
 
 ## How it's built
 

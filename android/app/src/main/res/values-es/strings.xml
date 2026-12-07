@@ -19,4 +19,8 @@
     <string name="address_title">Dirección de Kindred</string>
     <string name="address_message">Está debajo del código en «Usar en tu teléfono», en tu computadora.</string>
     <string name="mic_denied">Kindred necesita el micrófono para oírte. Puedes permitirlo en los ajustes del teléfono, en Aplicaciones → Kindred → Permisos.</string>
+    <string name="ts_away">¿Estás fuera de casa? Instala Tailscale en este teléfono e inicia sesión con la misma cuenta que en tu computadora (Kindred, en «Usar en tu teléfono», muestra cada paso). Después Kindred se conecta solo.</string>
+    <string name="ts_on_unreachable">Tailscale está activado, pero tu computadora no responde a través de él. Comprueba que Tailscale también esté activado y con la sesión iniciada en la computadora, con la misma cuenta, y que la computadora esté despierta.</string>
+    <string name="ts_get">Obtener Tailscale</string>
+    <string name="ts_open">Abrir Tailscale</string>
 </resources>
