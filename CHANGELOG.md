@@ -36,6 +36,12 @@ are kept.
   skips a sentence.
 - **A log to look at after a crash.** `logs/server.log` records when the model and
   speech recognition start, fail and recover. It never holds what anyone said.
+- **Your own topic.** Under "What shall we talk about?", choose **Your own topic** and
+  write anything: "my trip to Japan", "ordering at a bakery", "my new job". It can be
+  a situation to act out, too. Your topic shows in the header and in your history.
+- **Shorter replies.** A new **Replies** setting, next to the speed, sets how much they
+  say each turn: short (one or two sentences), normal (up to four, as before) or
+  longer (up to six). It takes effect from the next reply.
 
 ## 1.1.2 (2026-12-05)
 

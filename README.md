@@ -86,11 +86,14 @@ Vous parlez français ? Lisez le [guide d'installation en français](INSTALL.fr.
 - **Tap to translate.** Click any word or sentence they say to see it in your language.
 - **Levels and topics.** Free conversation, your day, deeper talks, debates and
   culture, plus role-plays: a café, a restaurant, a doctor's visit, a job interview
-  and more.
+  and more. Or write your own topic.
+- **Shorter or longer replies.** Choose how much they say each turn, from one or two
+  sentences up to six. You can change it in the middle of a conversation.
 - **Smart waiting.** If you trail off mid-sentence ("and then…"), it waits for you to
   finish instead of jumping in.
-- **Session review.** At the end, you get a summary of your mistakes, new vocabulary
-  and what to work on.
+- **Session review.** At the end, you get a full breakdown of the conversation: a
+  summary, what you did well, your mistakes grouped into patterns with fixes and tips,
+  new vocabulary and what to work on next time. Every review is saved in your history.
 - **Self-healing.** If LM Studio closes, drops the model or the model stops responding,
   the app reloads it and carries on with what you last said. If speech recognition
   fails (say, the graphics driver resets), it reloads that too, and a dropped
@@ -123,11 +126,24 @@ means. Each reply also has buttons to hear it again, more slowly, or translated.
 
 ![Clicking the slang word "chido" in Elena's reply shows a small box: "cool, neat, or awesome".](docs/images/tap-to-translate.png)
 
-**4. Finish and review.** When you're done, press **Finish & review** for a summary:
-what you did well, your most frequent mistakes with their fixes, new vocabulary and
-what to work on next time.
+**4. Finish and review.** When you're done, press **Finish & review**. Kindred reads
+back through the whole conversation and gives you a full breakdown, in your own
+language:
 
-![The session review: a summary, what you did well, frequent mistakes with corrections, and vocabulary.](docs/images/session-review.png)
+- **Summary:** how it went and what you talked about.
+- **What you did well:** the things to keep doing.
+- **Frequent mistakes:** grouped into patterns, each with what you said, the fix and a
+  short tip. Press 🔊 to hear the fix.
+- **Vocabulary:** useful words from the conversation with their meaning. Press 🔊 to
+  hear each one.
+- **Next time:** what to work on in your next conversation.
+
+![The top of a session review: a summary of the conversation, three things the learner did well, and their frequent mistakes, each with the wrong phrase crossed out, the fix in green and a short tip.](docs/images/session-review.png)
+
+![The rest of the review: four mistake patterns with fixes, five vocabulary cards such as "tacos de canasta: steamed 'basket' tacos", three suggestions for next time, and a link to see the whole conversation.](docs/images/session-review-2.png)
+
+Every review is saved. Open **History** to read past reviews, with the whole
+conversation under each one, or to make a review of an earlier conversation.
 
 **5. Next time, they remember you.** After each conversation, the person updates what
 they know about you, what they've told you and what to ask you about next time. Their

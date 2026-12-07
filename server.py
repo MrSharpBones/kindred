@@ -479,6 +479,14 @@ def normalize_history(L, history: list, scenario: str | None, memory: dict | Non
 BOUNDARY = re.compile(r'(?:[.!?…]+["»”)\]]*\s+|\n+)')
 
 
+def cap_reply(full: str, delta: str, cap: int) -> tuple[str, bool]:
+    """Trim the new text so the reply ends after `cap` sentences; True once it does."""
+    ends = [m.end() for m in BOUNDARY.finditer(full + delta)]
+    if len(ends) < cap:
+        return delta, False
+    return delta[:max(0, ends[cap - 1] - len(full))], True
+
+
 def split_ready(buf: str, min_len: int) -> tuple[list[str], str]:
     out, start = [], 0
     for m in BOUNDARY.finditer(buf):
@@ -888,7 +896,7 @@ async def chat(req: dict):
     cid = settings.get("character")
     char = characters.get(cid)
     L = characters.pack(char)  # the language they speak
-    scenario = settings.get("scenario")
+    scenario = prompts.chat_scenario(settings)
     memory = None if prompts.is_roleplay(scenario) else load_memory(cid)
     # one small "what happened today" per conversation (stable for the whole session)
     now_text, season_key = world.now_for(char, L)  # their local time, season and festivities
@@ -897,9 +905,12 @@ async def chat(req: dict):
     gender = settings.get("gender") or CFG.get("student_gender")
     name = re.sub(r"[^\w\s'-]", "", str(settings.get("name") or ""))[:40].strip()
     system = prompts.system_prompt(L, char, settings.get("level"), scenario,
-                                   gender, memory, today, now_text, name)
+                                   gender, memory, today, now_text, name,
+                                   prompts.custom_topic(settings), settings.get("length"))
     messages = [{"role": "system", "content": system}]
     messages += normalize_history(L, req.get("history"), scenario, memory, name)
+    prompts.remind_length(L, messages, settings.get("length"))
+    cap = prompts.MAX_SENTENCES[prompts.length_id(settings.get("length"))]
 
     async def gen():
         buf, full, first = "", "", True
@@ -926,6 +937,7 @@ async def chat(req: dict):
                 delta = chunk.choices[0].delta.content
                 if not delta:
                     continue
+                delta, over = cap_reply(full, delta, cap)
                 full += delta
                 buf += delta
                 yield sse({"type": "delta", "text": delta})
@@ -934,6 +946,10 @@ async def chat(req: dict):
                 for s in ready:
                     first = False
                     yield sse({"type": "sentence", "text": s})
+                if over:  # enough said: stop the model too
+                    with contextlib.suppress(Exception):
+                        await stream.close()
+                    break
             if buf.strip():
                 yield sse({"type": "sentence", "text": buf.strip()})
             yield sse({"type": "done", "text": full.strip()})
@@ -1078,6 +1094,7 @@ async def list_sessions():
         out.append({
             "id": d["id"], "started": d.get("started"), "turns": turns,
             "scenario": prompts.scenario_id(s.get("scenario")),
+            "topic": prompts.custom_topic(s),
             "character": char["short"], "lang": char["lang"],
             "level": prompts.level_id(s.get("level")),
             "errors": sum(1 for c in d.get("corrections", []) if c.get("status") == "error"),

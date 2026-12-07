@@ -11,12 +11,19 @@ LEVEL_CEFR = {  # for the helper prompts
     "nativo": "near-native, C1",
 }
 # roleplay: you meet in a role (waiter, doctor…), as strangers; memories aren't used.
-SCENARIO_IDS = ["libre", "dia", "profundo", "debate", "cultura",
+SCENARIO_IDS = ["libre", "dia", "profundo", "debate", "cultura", "tema",
                 "cafe", "restaurante", "viaje", "direcciones", "medico", "compras", "piso", "entrevista"]
 ROLEPLAY = {"cafe", "restaurante", "viaje", "direcciones", "medico", "compras", "piso", "entrevista"}
 
 DEFAULT_LEVEL = "intermedio"
 DEFAULT_SCENARIO = "libre"
+# How much the person says in each turn (the pack's LENGTHS fill RULES' {length}).
+LENGTH_IDS = ["corta", "normal", "larga"]
+DEFAULT_LENGTH = "normal"
+TOPIC_MAX = 200
+# Small models drift past the length rule, so the reply is also cut after this many
+# sentences (one spare, so a closing question isn't lost).
+MAX_SENTENCES = {"corta": 3, "normal": 5, "larga": 8}
 
 
 def level_id(key: str | None) -> str:
@@ -25,6 +32,31 @@ def level_id(key: str | None) -> str:
 
 def scenario_id(key: str | None) -> str:
     return key if key in SCENARIO_IDS else DEFAULT_SCENARIO
+
+
+def length_id(key: str | None) -> str:
+    return key if key in LENGTH_IDS else DEFAULT_LENGTH
+
+
+def remind_length(L, messages: list, length: str | None) -> None:
+    """Repeat the length rule after the learner's latest words, where a small model
+    still heeds it (a rule deep in a long system prompt gets forgotten)."""
+    note = L.T.get("remind_" + length_id(length))
+    if note and messages and messages[-1]["role"] == "user":
+        messages[-1] = {**messages[-1], "content": messages[-1]["content"] + "\n\n" + note}
+
+
+def custom_topic(settings: dict) -> str:
+    """The topic the learner wrote, on one line; empty unless they chose 'Your own topic'."""
+    if settings.get("scenario") != "tema":
+        return ""
+    return " ".join(str(settings.get("topic") or "").split())[:TOPIC_MAX]
+
+
+def chat_scenario(settings: dict) -> str:
+    """'Your own topic' with nothing written is a free chat."""
+    sc = scenario_id(settings.get("scenario"))
+    return "libre" if sc == "tema" and not custom_topic(settings) else sc
 
 
 def is_roleplay(scenario: str | None) -> bool:
@@ -101,12 +133,14 @@ def _memory_block(L, memory: dict | None) -> str:
 
 def system_prompt(L, character: dict, level: str | None, scenario: str | None,
                   gender: str | None = None, memory: dict | None = None, today: str = "",
-                  now: str = "", student_name: str = "") -> str:
+                  now: str = "", student_name: str = "", topic: str = "",
+                  length: str | None = None) -> str:
     T = L.T
     who = L.GENDER.get(gender or "", "")
-    parts = [character["profile"], L.RULES,
+    situation = L.SCENARIOS[scenario_id(scenario)]["prompt"].replace("{topic}", topic)
+    parts = [character["profile"], L.RULES.replace("{length}", L.LENGTHS[length_id(length)]),
              T["level"].format(level=L.LEVELS[level_id(level)], gender=who).rstrip(),
-             T["situation"].format(s=L.SCENARIOS[scenario_id(scenario)]["prompt"])]
+             T["situation"].format(s=situation)]
     if now:
         parts.append(now)
     if today:

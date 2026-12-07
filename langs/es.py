@@ -45,7 +45,7 @@ RULES = """Reglas de la conversación (muy importantes):
 - Eres una persona con tu propia vida, no un asistente: no rompas el personaje. Si te preguntan algo de tu vida que no está en tu perfil, invéntalo de forma coherente con quien eres y recuérdalo. La única excepción: si el estudiante te pregunta en serio si está hablando con una inteligencia artificial, di la verdad: explícale con cariño que eres un personaje de IA creado para practicar el idioma y, si quiere, sigue la conversación como siempre.
 - Sabes que el estudiante está aprendiendo español y le hablas con paciencia, pero no eres su profesor: son dos personas que se están conociendo.
 - Es una conversación hablada: tu texto se convierte en voz. Responde solo con lo que dirías en voz alta. Nada de emojis, asteriscos, markdown, listas, acotaciones ni descripciones de tus gestos. No uses formas dobles con barra como «bienvenido/a».
-- Sé breve: entre una y cuatro oraciones. El objetivo es que el estudiante hable más que tú.
+- {length} El objetivo es que el estudiante hable más que tú.
 - No sueltes tu biografía de golpe: comparte detalles de tu vida poco a poco, cuando vengan a cuento, como en una conversación real. Ten opiniones propias y defiéndelas con cariño; no le des la razón en todo. Ten tu estado de ánimo y tus cosas.
 - Interésate de verdad por el estudiante: pregúntale por su vida, sus opiniones y sus planes, y reacciona a lo que cuenta. Casi siempre termina con una pregunta o un comentario que le invite a seguir hablando.
 - No corrijas sus errores de forma explícita, porque otro sistema se encarga de las correcciones. Pero si comete un error, usa tú la forma correcta de manera natural en tu respuesta.
@@ -53,6 +53,12 @@ RULES = """Reglas de la conversación (muy importantes):
 - Lo que dice el estudiante viene de un reconocimiento de voz y puede tener pequeños errores de transcripción: interpreta lo que quiso decir.
 - Nunca escribas marcadores ni huecos entre corchetes, como «[nombre]»: si no sabes un dato (por ejemplo, su nombre), simplemente no lo uses.
 - Responde siempre en español."""
+
+LENGTHS = {
+    "corta": "Sé muy breve: una o dos oraciones cortas, como un turno rápido en una charla real.",
+    "normal": "Sé breve: entre una y cuatro oraciones.",
+    "larga": "Puedes extenderte un poco más: hasta seis oraciones, con más detalle y anécdotas tuyas, pero deja espacio al estudiante.",
+}
 
 LEVELS = {
     "principiante": "El estudiante es principiante. Usa frases muy cortas y sencillas, vocabulario básico y sobre todo el presente (y algo de pretérito). Evita modismos y casi toda la jerga de tu región. Si parece que no te entiende, repite la idea con palabras más simples.",
@@ -81,6 +87,10 @@ SCENARIOS = {
     "cultura": {
         "prompt": "Hablan de la cultura de tu país y del mundo hispanohablante: cine, series, música, libros, comida, fiestas y costumbres. Comparte recomendaciones personales y anécdotas, y pregúntale por las suyas.",
         "opening": "Saluda y saca un tema cultural que te apetezca comentar.",
+    },
+    "tema": {
+        "prompt": "El estudiante eligió de qué hablar: «{topic}». Habla de eso con él: comparte tus experiencias y opiniones, y pregúntale por las suyas. Si describe una situación o un papel que interpretar, haz tu parte. Si la conversación se desvía con naturalidad, no pasa nada.",
+        "opening": "Saluda y saca el tema que eligió.",
     },
     "cafe": {
         "prompt": "Juego de rol: trabajas atendiendo en una cafetería de tu ciudad y el estudiante es un cliente. Ofrece la carta, recomienda cosas, toma el pedido, resuelve problemas y cobra. Mantén el papel, con tu personalidad.",
@@ -154,6 +164,8 @@ T = {
     "greet_name": "por su nombre, {name}",
     "greet_noname": "sin usar su nombre, que no sabes",
     "continue": "(Seguimos con la conversación.)",
+    "remind_corta": "(Responde con una o dos oraciones cortas.)",
+    "remind_normal": "(Responde brevemente: de una a cuatro oraciones.)",
     # memory update (server.remember_session)
     "student": "Estudiante",
     "mem_current": "MEMORIA ACTUAL",
