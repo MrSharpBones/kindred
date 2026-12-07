@@ -1117,7 +1117,8 @@ function renderPhone(c) {
         <p class="meta">${esc(t('phoneFirewall'))}</p>
         <div class="phone-actions"><span class="phone-addr">${esc(c.address)}</span>
           <button type="button" class="secondary" id="phoneUnpair">${esc(t('phoneUnpair'))}</button></div>
-        <section id="away" class="away">${LOADING(t('loading'))}</section>`;
+        <section id="away" class="away">${LOADING(t('loading'))}</section>
+        <section id="learners" class="away learners"></section>`;
     } else body += LOADING(t('loading'));
   }
   openModal(`<h1>${esc(t('phoneTitle'))}</h1><p class="meta">${esc(t('phoneLead'))}</p>${body}`);
@@ -1131,6 +1132,66 @@ function renderPhone(c) {
   };
   if (c.enabled && !c.running && !c.error && c.network && c.available) setTimeout(() => { if (!$('#modal').classList.contains('hidden') && $('#phoneOn')) openPhone(); }, 1000);
   if ($('#away')) loadAway();
+  if ($('#learners')) loadLearners();
+}
+
+// ── Other learners ───────────────────────────────────────────────────────────
+// Someone else (a brother, a partner) practises from their own phone, with their own
+// conversations and memories: each gets a code of their own, and the server keeps
+// everyone's apart by the secret in it.
+
+async function loadLearners(show = null) {
+  try { renderLearners(await api('/api/learners'), show); }
+  catch (e) { $('#learners').innerHTML = `<p class="phone-warn">${esc(t('error'))}: ${esc(e.message)}</p>`; }
+}
+
+function renderLearners(list, show) {
+  const box = $('#learners');
+  if (!box) return;
+  const rows = list.length ? `<ul class="learner-list">${list.map(l => `<li><b>${esc(l.name)}</b>
+      <span><button type="button" class="secondary" data-code="${esc(l.id)}">${esc(t('learnerShow'))}</button>
+      <button type="button" class="secondary" data-remove="${esc(l.id)}">${esc(t('learnerRemove'))}</button></span></li>`).join('')}</ul>`
+    : `<p class="meta">${esc(t('learnersNone'))}</p>`;
+  box.innerHTML = `<h2>${esc(t('learnersTitle'))}</h2><p class="meta">${esc(t('learnersLead'))}</p>${rows}
+    <form class="learner-add" id="learnerAdd"><input id="learnerName" maxlength="40" placeholder="${esc(t('learnerNamePh'))}" aria-label="${esc(t('learnerNamePh'))}">
+      <button type="submit" class="secondary">${esc(t('learnerAdd'))}</button></form>
+    <div id="learnerCode"></div>`;
+  $('#learnerAdd').onsubmit = async e => {
+    e.preventDefault();
+    const name = $('#learnerName').value.trim();
+    if (!name) return $('#learnerName').focus();
+    try { const l = await api('/api/learners', { name }); loadLearners(l.id); }
+    catch (err) { toast(t('error') + ': ' + err.message, 6000); }
+  };
+  box.onclick = async e => {
+    const code = e.target.closest('[data-code]'), rm = e.target.closest('[data-remove]');
+    if (code) showLearnerCode(code.dataset.code);
+    if (rm) {
+      const l = list.find(x => x.id === rm.dataset.remove);
+      if (!confirm(t('learnerRemoveAsk', { name: l?.name || '' }))) return;
+      try {
+        const r = await fetch('/api/learners/' + encodeURIComponent(rm.dataset.remove), { method: 'DELETE' });
+        if (!r.ok) throw new Error(r.statusText);
+        loadLearners();
+      }
+      catch (err) { toast(t('error') + ': ' + err.message, 6000); }
+    }
+  };
+  if (show) showLearnerCode(show);
+}
+
+async function showLearnerCode(id) {
+  const box = $('#learnerCode');
+  box.innerHTML = LOADING(t('loading'));
+  try {
+    const c = await api('/api/learners/' + encodeURIComponent(id) + '/code');
+    const qr = svg => `<div class="qr" role="img" aria-label="${esc(t('phoneQr'))}">${svg}</div>`;
+    box.innerHTML = `<h3>${esc(t('learnerCodeTitle', { name: c.name }))}</h3>${c.qr
+      ? `<div class="phone-pair">${qr(c.qr)}<p>${esc(t('learnerCodeSteps', { name: c.name }))}</p></div>`
+      : `<p class="meta">${esc(t('learnerCodeOff'))}</p>`}${c.away_qr
+      ? `<div class="phone-pair away-pair">${qr(c.away_qr)}<p>${esc(t('learnerAwayCode'))}</p></div>` : ''}`;
+    box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  } catch (e) { box.innerHTML = `<p class="phone-warn">${esc(t('error'))}: ${esc(e.message)}</p>`; }
 }
 
 // ── Away from home (Tailscale) ───────────────────────────────────────────────
@@ -1245,6 +1306,7 @@ async function loadOptions() {
   S.opts = await api('/api/options');
   $('#appVersion').textContent = `Kindred ${S.opts.app_version || ''}`;
   $('#btnPhone').classList.toggle('hidden', !!S.opts.on_phone);  // offered on the computer only
+  if (S.opts.learner_name && !S.settings.name) S.settings.name = S.opts.learner_name;
   S.chars = (S.opts.characters || []).map(c => ({ ...c, memory: { conversations: 0 } }));
   const d = S.opts.defaults;
   if (!S.settings.native) firstLaunchLanguages(d);

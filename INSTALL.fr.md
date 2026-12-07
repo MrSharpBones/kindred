@@ -445,6 +445,19 @@ tous les téléphones, choisis **Déconnecter tous les téléphones**, puis scan
 code pour associer le tien de nouveau. Tant que le compagnon est désactivé, Kindred ne
 s'utilise que sur ton ordinateur.
 
+**Quelqu'un d'autre, sur son propre téléphone :** un frère, ta moitié ou un ami peut
+pratiquer avec ton Kindred depuis son propre téléphone, avec ses propres conversations et
+souvenirs. Sous **Autres apprenants**, dans **📱 Utiliser sur ton téléphone**, tape son
+prénom, choisis **Ajouter** et scanne avec son téléphone le code qui s'affiche. Kindred
+garde à part les conversations, les bilans et ce que les personnages retiennent de chaque
+personne : il ne voit pas les tiens, et tu ne vois pas les siens. **Retirer** déconnecte
+son téléphone ; ses conversations et souvenirs sont gardés en sauvegarde dans le dossier
+`learners/removed`. Hors de chez toi, il lui faut Tailscale sur son téléphone et ton
+ordinateur partagé avec lui : dans la
+[console d'administration de Tailscale](https://login.tailscale.com/admin/machines),
+choisis **Share** sur ton ordinateur et envoie-lui l'invitation (il ne se connecte pas à
+ton compte).
+
 **Si le téléphone n'ouvre pas la page :**
 
 - Vérifie que les deux sont sur le même wifi : pas un réseau invité, ni les données

@@ -4,6 +4,15 @@ Each version of Kindred is listed here, newest first. To update, run the install
 again: see [Updating](INSTALL.md#updating). Your conversations, memories and settings
 are kept.
 
+## Not released yet
+
+- **More than one learner.** Someone else can practise with your Kindred from their own
+  phone: under **Other learners** in **📱 Use on your phone**, add their name and they
+  scan their own code. Their conversations, reviews and memories are kept apart from
+  yours, and neither of you can see the other's. Removing them disconnects their phone
+  and keeps their data aside as a backup. **Disconnect all phones** now disconnects
+  theirs too.
+
 ## 1.2.0 (2026-12-07)
 
 Kindred away from home, a model that recovers by itself, your own topics and shorter replies.

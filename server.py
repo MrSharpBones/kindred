@@ -49,6 +49,9 @@ SESSIONS = ROOT / "sessions"
 SESSIONS.mkdir(exist_ok=True)
 MEMORIES = ROOT / "memories"
 MEMORIES.mkdir(exist_ok=True)
+# Other learners (see companion.py) keep theirs apart: learners/<id>/sessions and
+# learners/<id>/memories. The main learner's stay where they always were.
+LEARNERS = ROOT / "learners"
 # Changes whenever the Python code changes, so a relaunch can tell it should replace
 # an older server that's still running.
 CODE_VERSION = str(int(max(p.stat().st_mtime for p in ROOT.glob("*.py"))))
@@ -518,10 +521,37 @@ def sse(obj: dict) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
 
-def session_path(sid: str) -> Path:
+def learner_dirs(lid: str) -> tuple[Path, Path]:
+    """A learner's (sessions, memories) folders."""
+    if lid == companion.MAIN:
+        return SESSIONS, MEMORIES
+    if not re.fullmatch(r"l[0-9a-f]{8}", lid or ""):
+        raise HTTPException(403)
+    dirs = LEARNERS / lid / "sessions", LEARNERS / lid / "memories"
+    for d in dirs:
+        d.mkdir(parents=True, exist_ok=True)
+    return dirs
+
+
+def all_learners() -> list[str]:
+    return [companion.MAIN, *companion.load()["learners"]]
+
+
+def learner_of(request: Request) -> str:
+    """Whose request this is: set by phone_pairing from the pairing secret the phone
+    sent; on this computer itself, the main learner."""
+    learner = getattr(request.state, "learner", None)
+    if learner:
+        return learner
+    if from_phone(request):  # never guess whose it is
+        raise HTTPException(403)
+    return companion.MAIN
+
+
+def session_path(sid: str, lid: str = companion.MAIN) -> Path:
     if not re.fullmatch(r"[\w-]{1,80}", sid or ""):
         raise HTTPException(400, "bad session id")
-    return SESSIONS / f"{sid}.json"
+    return learner_dirs(lid)[0] / f"{sid}.json"
 
 
 def helper_vars(settings: dict, char: dict | None = None) -> dict:
@@ -565,16 +595,18 @@ async def phone_pairing(request: Request, call_next):
     if path.startswith(PHONE_OPEN_PATHS):
         return await call_next(request)
     pair = request.query_params.get("pair")
-    paired = companion.token_ok(pair) or companion.token_ok(request.cookies.get(companion.COOKIE))
-    if paired and request.client and away.is_tailnet(request.client.host):
+    from_link = companion.learner_for(pair)
+    learner = (from_link or companion.learner_for(request.cookies.get(companion.COOKIE))
+               or companion.learner_for(request.headers.get("x-kindred-pair")))
+    if learner and request.client and away.is_tailnet(request.client.host):
         phone["ts_seen"] = time.time()  # proof that away-from-home works: shown as a ✓
-    if companion.token_ok(pair):
+    if learner:
+        request.state.learner = learner  # whose conversations and memories these are
         response = await call_next(request)
-        response.set_cookie(companion.COOKIE, pair, max_age=400 * 86400, httponly=True,
-                            secure=True, samesite="lax")
+        if from_link:
+            response.set_cookie(companion.COOKIE, pair, max_age=400 * 86400, httponly=True,
+                                secure=True, samesite="lax")
         return response
-    if companion.token_ok(request.cookies.get(companion.COOKIE)):
-        return await call_next(request)
     if path.startswith("/api/"):
         return Response(status_code=403)
     return HTMLResponse(companion.PAIR_PAGE, status_code=403, headers={"Cache-Control": "no-store"})
@@ -700,6 +732,15 @@ def local_only(request: Request):
         raise HTTPException(403, "Only from the computer Kindred runs on.")
 
 
+def away_url(token: str) -> str:
+    """The away-from-home address for a phone's browser, or "" if Tailscale isn't up."""
+    if not (tailscale["info"].get("running") and phone["server"]):
+        return ""
+    # With a trusted certificate on, browsers must use the ts.net name it's for.
+    host = ts_tls["name"] if ts_tls["ctx"] else away.address(tailscale["info"])
+    return f"https://{host}:{PHONE_PORT}/?pair={token}" if host else ""
+
+
 def phone_state() -> dict:
     settings = companion.load()
     ip = companion.lan_ip()
@@ -716,8 +757,6 @@ def away_state() -> dict:
     info = tailscale["info"]
     settings = companion.load()
     ts_addr = away.address(info)
-    # With a trusted certificate on, browsers must use the ts.net name it's for.
-    host = ts_tls["name"] if ts_tls["ctx"] else ts_addr
     out = {
         "platform": "windows" if sys.platform == "win32" else "mac" if sys.platform == "darwin" else "linux",
         "installed": bool(info.get("installed")),
@@ -735,8 +774,7 @@ def away_state() -> dict:
         "ts_cert_state": ts_tls["state"],
         "firewall": {"category": "", "allowed": None},
     }
-    if info.get("running") and phone["server"]:
-        url = f"https://{host}:{PHONE_PORT}/?pair={settings['token']}"
+    if url := away_url(settings["token"]):
         out["url"] = url
         out["qr"] = companion.qr_svg(url)
     return out
@@ -816,6 +854,57 @@ async def companion_set(request: Request):
     return phone_state()
 
 
+@app.get("/api/learners")
+async def learners_list(request: Request):
+    local_only(request)
+    return [{"id": lid, "name": l["name"]} for lid, l in companion.load()["learners"].items()]
+
+
+@app.post("/api/learners")
+async def learners_add(request: Request):
+    """Body: {"name": "Sam"}. Someone else who'll use Kindred from their own phone."""
+    local_only(request)
+    name = " ".join(str((await request.json()).get("name") or "").split())[:40]
+    if not name:
+        raise HTTPException(400, "a name is needed")
+    lid = companion.add_learner(name)
+    log("LEARNERS", f"added {lid}")
+    return {"id": lid, "name": name}
+
+
+@app.delete("/api/learners/{lid}")
+async def learners_remove(lid: str, request: Request):
+    """Disconnects their phone. Their conversations and memories are moved aside to
+    learners/removed/, as a backup that's never read."""
+    local_only(request)
+    if not companion.remove_learner(lid):
+        raise HTTPException(404)
+    folder = LEARNERS / lid
+    if re.fullmatch(r"l[0-9a-f]{8}", lid) and folder.exists():
+        (LEARNERS / "removed").mkdir(exist_ok=True)
+        folder.replace(LEARNERS / "removed" / f"{lid}-{datetime.now():%Y%m%d-%H%M%S}")
+    log("LEARNERS", f"removed {lid}")
+    return {"ok": True}
+
+
+@app.get("/api/learners/{lid}/code")
+async def learners_code(lid: str, request: Request):
+    """The codes that pair a phone for this learner: at home (also for the Android app),
+    and for a phone's browser away from home."""
+    local_only(request)
+    token = companion.learner_token(lid)
+    if not token:
+        raise HTTPException(404)
+    await ts_info()
+    ip = companion.lan_ip()
+    out = {"name": companion.load()["learners"].get(lid, {}).get("name", "")}
+    if ip and phone["server"]:
+        out["qr"] = companion.qr_svg(companion.pair_url(ip, PHONE_PORT, away.address(tailscale["info"]), token))
+    if url := away_url(token):
+        out["away_qr"] = companion.qr_svg(url)
+    return out
+
+
 @app.get("/icon.png")
 async def icon():
     return FileResponse(ROOT / "assets" / "kindred.png", headers={"Cache-Control": "max-age=86400"})
@@ -850,6 +939,8 @@ async def options(request: Request):
     return {
         "app_version": VERSION,
         "on_phone": from_phone(request),
+        # Another learner's phone: their name, to fill in the start screen.
+        "learner_name": companion.load()["learners"].get(learner_of(request), {}).get("name", ""),
         "in_app": "KindredApp/" in request.headers.get("user-agent", ""),
         "languages": [{"code": code, "name": pack.AUTONYM, "gendered": bool(pack.GENDER),
                        "dangling": pack.DANGLING, "sample": pack.VOICE_SAMPLE,
@@ -891,13 +982,13 @@ async def transcribe(request: Request):
 
 
 @app.post("/api/chat")
-async def chat(req: dict):
+async def chat(req: dict, request: Request):
     settings = req.get("settings") or {}
     cid = settings.get("character")
     char = characters.get(cid)
     L = characters.pack(char)  # the language they speak
     scenario = prompts.chat_scenario(settings)
-    memory = None if prompts.is_roleplay(scenario) else load_memory(cid)
+    memory = None if prompts.is_roleplay(scenario) else load_memory(cid, learner_of(request))
     # one small "what happened today" per conversation (stable for the whole session)
     now_text, season_key = world.now_for(char, L)  # their local time, season and festivities
     moments = characters.moments_for(char, season_key)
@@ -1061,8 +1152,8 @@ async def translate(req: dict):
 
 
 @app.post("/api/sessions/save")
-async def save_session(req: dict):
-    path = session_path(req.get("id"))
+async def save_session(req: dict, request: Request):
+    path = session_path(req.get("id"), learner_of(request))
     existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     data = {
         "id": req["id"],
@@ -1079,9 +1170,9 @@ async def save_session(req: dict):
 
 
 @app.get("/api/sessions")
-async def list_sessions():
+async def list_sessions(request: Request):
     out = []
-    for p in sorted(SESSIONS.glob("*.json"), reverse=True):
+    for p in sorted(learner_dirs(learner_of(request))[0].glob("*.json"), reverse=True):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
@@ -1104,16 +1195,16 @@ async def list_sessions():
 
 
 @app.get("/api/sessions/{sid}")
-async def get_session(sid: str):
-    path = session_path(sid)
+async def get_session(sid: str, request: Request):
+    path = session_path(sid, learner_of(request))
     if not path.exists():
         raise HTTPException(404)
     return json.loads(path.read_text(encoding="utf-8"))
 
 
 @app.post("/api/review")
-async def review(req: dict):
-    path = session_path(req.get("id"))
+async def review(req: dict, request: Request):
+    path = session_path(req.get("id"), learner_of(request))
     if not path.exists():
         raise HTTPException(404, "Session not found")
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -1153,14 +1244,14 @@ MEM_CAPS = {"about_student": 40 if _BIG else 15, "told_student": 30 if _BIG else
 MEM_TRANSCRIPT_CHARS = min(40000, int(LM["context_length"] * 4 * 0.45))
 
 
-def memory_path(cid: str) -> Path:
+def memory_path(cid: str, lid: str = companion.MAIN) -> Path:
     if cid not in characters.CHARACTERS:
         raise HTTPException(404, "unknown character")
-    return MEMORIES / f"{cid}.json"
+    return learner_dirs(lid)[1] / f"{cid}.json"
 
 
-def load_memory(cid: str | None) -> dict:
-    p = memory_path(cid if cid in characters.CHARACTERS else characters.DEFAULT_CHARACTER)
+def load_memory(cid: str | None, lid: str = companion.MAIN) -> dict:
+    p = memory_path(cid if cid in characters.CHARACTERS else characters.DEFAULT_CHARACTER, lid)
     if p.exists():
         try:
             m = json.loads(p.read_text(encoding="utf-8"))
@@ -1181,8 +1272,9 @@ def _needs_memory(d: dict) -> bool:
             and len(hist) > d.get("memorized_len", 0))
 
 
-async def remember_session(path: Path) -> str | None:
-    """Fold one conversation into its character's memory. Returns the character id."""
+async def remember_session(path: Path, lid: str = companion.MAIN) -> str | None:
+    """Fold one of a learner's conversations into its character's memory of them.
+    Returns the character id."""
     d = json.loads(path.read_text(encoding="utf-8"))
     if not _needs_memory(d):
         return None
@@ -1192,7 +1284,7 @@ async def remember_session(path: Path) -> str | None:
     char = characters.CHARACTERS[cid]
     L = characters.pack(char)
     hist = d["history"]
-    mem = load_memory(cid)
+    mem = load_memory(cid, lid)
     current = {k: mem.get(k) for k in prompts.MEMORY_SCHEMA["required"] if mem.get(k)}
     lines = [f"{L.T['student'] if m['role'] == 'user' else char['short']}: {m['content']}" for m in hist]
     transcript = "\n".join(lines)[-MEM_TRANSCRIPT_CHARS:]
@@ -1212,7 +1304,7 @@ async def remember_session(path: Path) -> str | None:
     episodes = [e for e in mem.get("episodes", []) if e.get("id") != path.stem]
     episodes.append({"id": path.stem, "date": mem["last_talk"][:10], "summary": new.get("last_conversation", "")})
     mem["episodes"] = episodes[-MEM_CAPS["episodes"]:]
-    memory_path(cid).write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding="utf-8")
+    memory_path(cid, lid).write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding="utf-8")
     # re-read: the conversation may have been saved again meanwhile
     latest = json.loads(path.read_text(encoding="utf-8"))
     latest["memorized_len"] = len(hist)
@@ -1221,13 +1313,15 @@ async def remember_session(path: Path) -> str | None:
     return cid
 
 
-async def sync_memories(only: str | None = None, skip: str | None = None) -> list[str]:
-    """Remember every conversation not yet folded into memory (oldest first)."""
+async def sync_memories(lid: str = companion.MAIN, only: str | None = None,
+                        skip: str | None = None) -> list[str]:
+    """Remember every one of a learner's conversations not yet folded into memory
+    (oldest first)."""
     if status["llm"] != "ready":
         return []
     done = []
     async with memory_lock:
-        for p in sorted(SESSIONS.glob("*.json")):
+        for p in sorted(learner_dirs(lid)[0].glob("*.json")):
             if p.stem == skip:
                 continue
             try:
@@ -1235,7 +1329,7 @@ async def sync_memories(only: str | None = None, skip: str | None = None) -> lis
                 cid = (d.get("settings") or {}).get("character") or characters.DEFAULT_CHARACTER
                 if only and cid != only:
                     continue
-                if _needs_memory(d) and (r := await remember_session(p)):
+                if _needs_memory(d) and (r := await remember_session(p, lid)):
                     done.append(r)
             except ModelRestarting:
                 log("MEM", f"{p.stem}: the model is restarting; will try again later")
@@ -1245,37 +1339,39 @@ async def sync_memories(only: str | None = None, skip: str | None = None) -> lis
     return done
 
 
-def memory_summary(cid: str) -> dict:
-    m = load_memory(cid)
+def memory_summary(cid: str, lid: str = companion.MAIN) -> dict:
+    m = load_memory(cid, lid)
     return {"conversations": m.get("conversations", 0), "student_name": m.get("student_name", ""),
             "last_talk": m.get("last_talk", "")}
 
 
 @app.get("/api/characters")
-async def list_characters():
-    return [{**c, "memory": memory_summary(c["id"])} for c in characters.public_list()]
+async def list_characters(request: Request):
+    lid = learner_of(request)
+    return [{**c, "memory": memory_summary(c["id"], lid)} for c in characters.public_list()]
 
 
 @app.post("/api/memory/sync")
-async def memory_sync(req: dict):
+async def memory_sync(req: dict, request: Request):
     """Called when you pick someone to talk to, and after a session: catches up on
     any finished conversations. `skip` = the conversation still in progress."""
     only = req.get("character") or None
     if only and only not in characters.CHARACTERS:
         raise HTTPException(404)
-    done = await sync_memories(only, req.get("skip"))
+    done = await sync_memories(learner_of(request), only, req.get("skip"))
     return {"updated": done}
 
 
 @app.get("/api/memory/{cid}")
-async def get_memory(cid: str):
-    memory_path(cid)
-    return load_memory(cid)
+async def get_memory(cid: str, request: Request):
+    lid = learner_of(request)
+    memory_path(cid, lid)
+    return load_memory(cid, lid)
 
 
 @app.delete("/api/memory/{cid}")
-async def forget(cid: str):
-    p = memory_path(cid)
+async def forget(cid: str, request: Request):
+    p = memory_path(cid, learner_of(request))
     if p.exists():
         p.replace(p.with_suffix(".forgotten.json"))  # kept as a backup, never read
     return {"ok": True}
@@ -1286,7 +1382,8 @@ async def _catch_up():
     async def later():
         while status["llm"] == "starting":
             await asyncio.sleep(2)
-        await sync_memories()
+        for lid in all_learners():
+            await sync_memories(lid)
     asyncio.create_task(later())
 
 

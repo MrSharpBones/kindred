@@ -398,6 +398,17 @@ page asking them to scan it. To lock out every phone, choose **Disconnect all ph
 then scan the new code to pair yours again. While the companion is off, Kindred can only
 be used on your computer.
 
+**Someone else, on their own phone:** a brother, a partner or a friend can practise
+with your Kindred from their own phone, with their own conversations and memories.
+Under **Other learners** in **📱 Use on your phone**, type their name and choose **Add**,
+then scan the code that appears with their phone. Kindred keeps each person's
+conversations, reviews and what the characters remember about them apart: they can't see
+yours, and you can't see theirs. **Remove** disconnects their phone; their conversations
+and memories are kept as a backup in the `learners/removed` folder. Away from home, they
+need Tailscale on their phone and your computer shared with them: in
+[Tailscale's admin console](https://login.tailscale.com/admin/machines), choose **Share**
+on your computer and send them the invite (they don't sign in to your account).
+
 **If your phone can't open the page:**
 
 - Check that both are on the same Wi-Fi: not a guest network, and not mobile data.
